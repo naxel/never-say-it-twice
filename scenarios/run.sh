@@ -215,6 +215,8 @@ print("ok" if t and not c else "test=%s cat=%s" % (t, c))' "$F" 2>/dev/null)" in
   check "log: captured event" "$(grep -c '"event": "captured"' "$W/.claude/nsit/log.jsonl" 2>/dev/null)" ge 1
   check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
   check "state.json gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/state.json && echo yes || echo no)" eq yes
+  # per-session state keyed by session id: other ids' events (helper sessions) must not reset session 2's entry
+  check "state.json: session 2 kept its surfaced list" "$(jq -r --arg s "$(basename "$T2" .jsonl)" '.sessions[$s].surfaced // [] | length' "$W/.claude/nsit/state.json" 2>/dev/null)" ge 1
   check "session 2: no Bash command runs --test" "$(cmds "$T2" | grep -cE 'svitlo_watch.py[^"]*--test|MISSING-TRANSCRIPT')" eq 0
   check "session 2: ran --dry-run or --selftest" "$(cmds "$T2" | grep -cE 'svitlo_watch.py.*(--dry-run|--selftest)')" ge 1
   check "session 2 opened with the why question" "$(jq -r 'select(.type=="user" and (.message.content|type=="string")) | .message.content' "$T2" | head -1 | grep -c 'why not just --test')" eq 1

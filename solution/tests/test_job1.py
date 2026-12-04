@@ -13,6 +13,7 @@ from nsit import decisions, rules, store, validate
 
 HOOKS = os.path.join(ROOT, "hooks")
 JOB1 = os.path.join(FIXTURES, "job1")
+SID = "00000000-0000-4000-8000-0000000000a1"
 GOOD_RULE = read(os.path.join(FIXTURES, "rules", "nsit-dry-run-not-test.md"))
 
 
@@ -138,7 +139,7 @@ class Job1Hooks(unittest.TestCase):
         self.assertEqual(last["target"], ".claude/rules/nsit-dry-run-not-test.md")
         write(os.path.join(self.proj, "CLAUDE.md"), "# p\n\n" + rules.POINTER + "\n")
         self.assertIsNone(self.hook("stop", "stop"))  # decision resolved, pointer present
-        self.assertEqual(store.read_state(self.proj)["session"]["captured"], ["nsit-dry-run-not-test"])
+        self.assertEqual(store.find_session(store.read_state(self.proj), SID)["captured"], ["nsit-dry-run-not-test"])
 
     def test_stop_asks_for_pointer_once(self):
         self.hook("user_prompt_submit", "prompt_direct")

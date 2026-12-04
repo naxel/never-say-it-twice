@@ -51,7 +51,7 @@ class NoLostUpdates(unittest.TestCase):
         inputs = [json.dumps({"session_id": sid, "cwd": self.proj, "hook_event_name": "UserPromptSubmit",
                               "prompt": "from now on rule number %d applies" % i}) for i in range(N)]
         self.parallel([[sys.executable, os.path.join(HOOKS, "user_prompt_submit.py")]] * N, inputs)
-        noticed = store.read_state(self.proj)["session"]["noticed"]
+        noticed = store.find_session(store.read_state(self.proj), sid)["noticed"]
         self.assertEqual(len(noticed), N)
         self.assertEqual(sum(1 for e in store.read_log(self.proj) if e["event"] == "noticed"), N)
 

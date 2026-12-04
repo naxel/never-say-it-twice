@@ -11,7 +11,8 @@ from typing import Iterator, Optional
 
 from . import redact as R
 
-STATE_VERSION = 1
+STATE_VERSION = 2
+MAX_SESSIONS = 8  # per-session state kept; the least recently seen is dropped
 LOG_MAX_LINES = 1000
 TARGET_MAX = 200
 
@@ -91,20 +92,30 @@ def safe_write(project_dir: str, path: str, text: str, append: bool = False, _no
 
 
 def empty_state() -> dict:
-    return {"version": STATE_VERSION, "rules": {}, "pending_failures": [], "session": None, "last_session": None}
+    """Project level (`rules`, `pending_failures`) lasts across sessions; `sessions` is per session id."""
+    return {"version": STATE_VERSION, "rules": {}, "pending_failures": [], "sessions": {}}
 
 
 def read_state(project_dir: str) -> dict:
     try:
         with open(state_path(project_dir), encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, dict) and data.get("version") == STATE_VERSION:
-            base = empty_state()
-            base.update(data)
-            return base
     except (OSError, ValueError):
-        pass
-    return empty_state()
+        return empty_state()
+    if not isinstance(data, dict):
+        return empty_state()
+    if data.get("version") == 1:  # one current session -> a map keyed by session id
+        cur = data.pop("session", None)
+        data.pop("last_session", None)
+        data["sessions"] = {cur["id"]: cur} if isinstance(cur, dict) and cur.get("id") else {}
+        data["version"] = STATE_VERSION
+    if data.get("version") != STATE_VERSION:
+        return empty_state()
+    base = empty_state()
+    base.update(data)
+    if not isinstance(base["sessions"], dict):
+        base["sessions"] = {}
+    return base
 
 
 def write_state(project_dir: str, state: dict) -> int:
@@ -164,17 +175,35 @@ def read_log(project_dir: str) -> list:
 
 
 def new_session(session_id: Optional[str]) -> dict:
-    return {"id": session_id, "started": now(), "surfaced": [], "noticed": [], "captured": []}
+    t = now()
+    return {"id": session_id, "started": t, "seen": t, "surfaced": [], "noticed": [], "captured": []}
+
+
+def _key(session_id: Optional[str]) -> str:
+    return session_id or "-"
+
+
+def find_session(state: dict, session_id: Optional[str]) -> Optional[dict]:
+    """This session's part of the state if it exists; never creates one."""
+    sess = state.get("sessions", {}).get(_key(session_id))
+    return sess if isinstance(sess, dict) else None
 
 
 def session(state: dict, session_id: Optional[str]) -> dict:
-    """This session's part of the state; starts a new one (and records the last) when the id changes."""
-    cur = state.get("session")
-    if not isinstance(cur, dict) or (session_id and cur.get("id") != session_id):
-        if isinstance(cur, dict) and cur.get("id"):
-            state["last_session"] = {"id": cur["id"], "ended": now()}
+    """This session's part of the state, created on first use. Events from other session ids (Claude Code sends
+    InstructionsLoaded for helper sessions in the same second) get their own entry and never touch this one.
+    At most MAX_SESSIONS are kept; the least recently seen is dropped. Anything that must outlive a session
+    belongs at project level (state["rules"], state["pending_failures"]), never in here."""
+    sessions = state.setdefault("sessions", {})
+    k = _key(session_id)
+    state["seq"] = int(state.get("seq") or 0) + 1  # orders sessions by last use; timestamps tie within a second
+    cur = sessions.get(k)
+    if not isinstance(cur, dict):
         cur = new_session(session_id)
-        state["session"] = cur
+        sessions[k] = cur
+    cur["seen"], cur["seq"] = now(), state["seq"]
+    while len(sessions) > MAX_SESSIONS:
+        del sessions[min(sessions, key=lambda x: int(sessions[x].get("seq") or 0))]
     for key in ("surfaced", "noticed", "captured"):
         cur.setdefault(key, [])
     return cur

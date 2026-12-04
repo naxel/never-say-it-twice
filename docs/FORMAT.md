@@ -139,14 +139,16 @@ Lines already in `CLAUDE.md` that a rule replaces are edited or removed there (j
 
 ## 3. `.claude/nsit/state.json`
 
+Two levels. **Project level** (`rules`, `pending_failures`) lasts across sessions and is keyed by rule id or by command, never stored inside a session. **Session level** (`sessions`) is keyed by session id; Claude Code also sends events (e.g. `InstructionsLoaded`) for other session ids in the same second, and those get their own entry instead of resetting the current one.
+
 ```json
 {
-  "version": 1,
+  "version": 2,
+  "seq": 42,
   "rules": {
     "nsit-no-coauthor": {
       "violations": 1,
-      "last_violation": "2026-12-04T10:15:02Z",
-      "last_surfaced": {"session": "5f0c…", "time": "2026-12-04T10:14:55Z"}
+      "last_violation": "2026-12-04T10:15:02Z"
     }
   },
   "pending_failures": [
@@ -160,21 +162,24 @@ Lines already in `CLAUDE.md` that a rule replaces are edited or removed there (j
       "fixed_by": null
     }
   ],
-  "session": {
-    "id": "5f0c…", "started": "2026-12-04T10:00:00Z",
-    "surfaced": ["nsit-local-server-port"],
-    "noticed": [{"time": "2026-12-04T10:01:30Z", "phrase": "never --test. --test sends a real message…", "resolved": false, "nudged": false}],
-    "captured": ["nsit-dry-run-not-test"]
-  },
-  "last_session": {"id": "a91d…", "ended": "2026-12-03T18:40:00Z"}
+  "sessions": {
+    "5f0c…": {
+      "id": "5f0c…", "started": "2026-12-04T10:00:00Z", "seen": "2026-12-04T10:14:55Z", "seq": 42,
+      "surfaced": ["nsit-local-server-port", "nsit-no-coauthor@on"],
+      "noticed": [{"time": "2026-12-04T10:01:30Z", "phrase": "never --test. --test sends a real message…", "resolved": false, "nudged": false}],
+      "captured": ["nsit-dry-run-not-test"]
+    }
+  }
 }
 ```
 - `violations` counts actions that matched `enforce.match` and **ran** (a denied call does not count).
 - A failure gets `fixed_by` when a similar command (same program and script) succeeds in the same session; Claude is then told the pair and proposes a rule. Paired or > 7 days old entries are dropped; max 20.
-- `session.surfaced`: rule ids already surfaced this session, so each comes up once.
-- `session.noticed`: decision-like phrases from this session's prompts (redacted, ≤ 160 chars). `resolved` when a rule is captured after it; `nudged` once the Stop hook has blocked for it (it blocks once per phrase).
-- `session.captured`: rule ids written this session.
+- `sessions`: at most 8; each event bumps the project-wide `seq` and stamps it on its session, and the session with the lowest `seq` is dropped first. A Stop for a session id with no entry does nothing.
+- `sessions.<id>.surfaced`: rule ids already surfaced this session (`<id>@on` when shown at its `on` call), so each comes up once per channel.
+- `sessions.<id>.noticed`: decision-like phrases from this session's prompts (redacted, ≤ 160 chars). `resolved` when a rule is captured after it; `nudged` once the Stop hook has blocked for it (it blocks once per phrase).
+- `sessions.<id>.captured`: rule ids written this session.
 - Commands and errors are redacted (§6) before they are stored.
+- A version-1 file (one `session` plus `last_session`) is migrated on read: its session becomes the one entry in `sessions`.
 
 ## 4. `.claude/nsit/log.jsonl`
 

@@ -124,8 +124,8 @@ def on_stop(inp: dict, proj: str) -> Optional[dict]:
     if inp.get("stop_hook_active"):
         return None
     with store.state_txn(proj) as state:
-        sess = state.get("session")
-        if not isinstance(sess, dict) or sess.get("id") != _sid(inp):
+        sess = store.find_session(state, _sid(inp))
+        if sess is None:
             return None
         pending = [n for n in sess.get("noticed", []) if not n.get("resolved") and not n.get("nudged")]
         need_pointer = bool(sess.get("captured")) and not sess.get("pointer_nudged") and not rules.has_pointer(proj)
