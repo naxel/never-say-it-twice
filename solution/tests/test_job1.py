@@ -165,6 +165,13 @@ class Job1Hooks(unittest.TestCase):
         self.hook("post_tool_use", "post_write_rule", rule=GOOD_RULE)
         self.assertIsNone(self.hook("stop", "stop"))
 
+    def test_session_start_explains_who_the_person_is(self):
+        self.assertIsNone(self.hook("session_start", "stop"))  # no rules yet: nothing added
+        self.add_rule("nsit-dry-run-not-test.md", GOOD_RULE)
+        ctx = self.hook("session_start", "stop")["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("you said this on", ctx)
+        self.assertLess(len(ctx), 400)
+
     def test_plain_session_never_blocks(self):
         self.hook("user_prompt_submit", "prompt_plain")
         self.assertIsNone(self.hook("stop", "stop"))

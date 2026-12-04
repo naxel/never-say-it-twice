@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from tests import FIXTURES, ROOT, read
+from tests import FIXTURES, ROOT, read, write
 from nsit import job3, store
 
 HOOKS = os.path.join(ROOT, "hooks")
@@ -24,6 +24,9 @@ class WhichRuleSurfacesWhere(unittest.TestCase):
         os.makedirs(os.path.join(self.proj, ".claude", "rules"))
         for f in glob.glob(os.path.join(JOB3, "rules", "*.md")):
             shutil.copy(f, os.path.join(self.proj, ".claude", "rules"))
+        for rel in ("levels/street/cards.txt", "levels/kitchen/level.json", "tools/grid.sh", "index.html"):
+            os.makedirs(os.path.dirname(os.path.join(self.proj, rel)), exist_ok=True)
+            write(os.path.join(self.proj, rel), "x\n")
 
     def tearDown(self):
         shutil.rmtree(self.proj)
@@ -100,6 +103,38 @@ class WhichRuleSurfacesWhere(unittest.TestCase):
         self.assertIsNotNone(self.hook("pre_tool_use", "09_commit_new_session"))
         self.assertEqual([e[1] for e in self.log()], ["nsit-no-coauthor", "nsit-cards-crop-tight", "nsit-no-coauthor"])
 
+    # 10: a Bash command that reads or edits a matching file gets the path rule (native loading needs Read)
+    def bash(self, command, cwd=None, sid="00000000-0000-4000-8000-0000000000c3"):
+        inp = {"session_id": sid, "cwd": cwd or self.proj, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+               "tool_input": {"command": command}}
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.proj)
+        env.pop("NSIT_DEBUG", None)
+        r = subprocess.run([sys.executable, os.path.join(HOOKS, "pre_tool_use.py")], input=json.dumps(inp),
+                           capture_output=True, text=True, env=env, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout) if r.stdout.strip() else None
+
+    def test_10_bash_on_matching_file_surfaces_path_rule(self):
+        out = self.bash("cd %s; cat levels/street/cards.txt | head" % self.proj)
+        ctx = out["hookSpecificOutput"]["additionalContext"]
+        self.assertIn("nsit-cards-crop-tight", ctx)
+        self.assertNotIn("nsit-english-only", ctx)
+        self.assertEqual(self.log(), [("surfaced", "nsit-cards-crop-tight", "PreToolUse", "levels/street/cards.txt")])
+
+    def test_10_bash_follows_cd(self):
+        out = self.bash("cd %s/levels/street && sed -i '' 's/a/b/' cards.txt" % self.proj)
+        self.assertIn("nsit-cards-crop-tight", out["hookSpecificOutput"]["additionalContext"])
+
+    def test_10_bash_on_other_files_gets_nothing(self):
+        self.assertIsNone(self.bash("cat levels/kitchen/level.json tools/grid.sh; ls levels"))
+        self.assertIsNone(self.bash("grep -n x levels/*/cards.txt"))  # wildcards are not expanded
+        self.assertEqual(self.log(), [])
+
+    def test_10_not_again_after_native_load(self):
+        self.hook("instructions_loaded", "01_loaded_cards")
+        self.assertIsNone(self.bash("cat levels/street/cards.txt"))
+        self.assertEqual(len(self.log()), 1)
+
     def test_guard_still_wins_over_context(self):
         bad = {"session_id": "s", "cwd": self.proj, "hook_event_name": "PreToolUse", "tool_name": "Write",
                "tool_input": {"file_path": os.path.join(self.proj, ".claude/rules/nsit-x-y.md"), "content": "x"}}
@@ -129,6 +164,13 @@ class OnMatching(unittest.TestCase):
         for on, tool, ti, want in cases:
             with self.subTest(on=on, tool=tool, ti=ti):
                 self.assertEqual(job3.on_matches(on, tool, ti, p), want)
+
+
+class GlobsAndPaths(unittest.TestCase):
+    def test_globs(self):
+        self.assertTrue(job3._globs_match(["levels/**/cards.txt"], "levels/street/cards.txt"))
+        self.assertTrue(job3._globs_match(["src/**/*.py"], "src/a.py"))
+        self.assertFalse(job3._globs_match(["index.html"], "levels/index.html"))
 
 
 class Matchers(unittest.TestCase):

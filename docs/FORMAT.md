@@ -25,7 +25,7 @@ Rule id = file name without `.md`: `nsit-` + slug `[a-z0-9-]{3,40}`, naming the 
 
 | Field | Type | Req. | Example | Job | Meaning |
 |---|---|---|---|---|---|
-| `paths` | list of globs | opt. | `["levels/**/cards.txt"]` | 3 | Where it applies. The **only** field Claude Code reads (loads the rule when a matching file is read). Absent = whole project, loaded every session. |
+| `paths` | list of globs | opt. | `["levels/**/cards.txt"]` | 3 | Where it applies. The **only** field Claude Code reads (loads the rule when a matching file is read). Absent = whole project, loaded every session. A Bash command naming a matching file gets the rule from PreToolUse instead (native loading fires only on Read). |
 | `why` | string, 1 line | **req.** | `--test sends a real message to everyone on the chat.` | 1 | The reason, in the person's terms. |
 | `source.who` | string | opt. | `the person, relaying the team lead` | 1 | Who said it. Default `the person`. For `failure`, omit (the command is the source). |
 | `source.kind` | `person` \| `failure` \| `file` | **req.** | `person` | 1, 4 | Who/what it came from. `file` = adopted from an existing line (e.g. `CLAUDE.md`). |

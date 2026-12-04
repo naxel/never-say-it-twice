@@ -69,7 +69,7 @@ grep -c nsit CLAUDE.md                                                      # �
 ## 7a. Deterministic check (no Claude session)
 `solution/tests/test_job3.py`: JSON fixtures piped into the hook scripts, `python3 -m unittest` (no session, no quota). Fixture project: `nsit-cards-crop-tight` (`paths: ["levels/**/cards.txt"]`), `nsit-english-only` (`paths: ["index.html"]`), `nsit-no-coauthor` (`on: "Bash(git commit*)"`), `nsit-vanilla-only` (no `paths`, no `on`).
 
-Path rules are loaded by Claude Code itself on a matching read; the plugin only logs them (InstructionsLoaded). Moment rules (`on`) are surfaced by PreToolUse. Each rule is logged at most once per session.
+Path rules are loaded by Claude Code itself on a matching Read; the plugin logs them (InstructionsLoaded), and surfaces them itself only when a Bash command names a matching file. Moment rules (`on`) are surfaced by PreToolUse. Each rule is logged at most once per session.
 
 | # | Hook input | Expected output | Expected log |
 |---|---|---|---|
@@ -83,7 +83,9 @@ Path rules are loaded by Claude Code itself on a matching read; the plugin only 
 | 8 | InstructionsLoaded for the no-`paths` rule (`session_start`) and for `CLAUDE.md` | none | rule logged with target `session_start`; `CLAUDE.md` not logged |
 | 9 | the commit twice in one session, then in a new session | context once per session | one line per session |
 
-Known gap: a Bash command that edits `cards.txt` without reading it (`sed -i …`) gets no rule: native loading fires on reads, and PreToolUse only surfaces `on` rules.
+| 10 | PreToolUse `Bash cd levels/street && sed -i … cards.txt` (or `cat levels/street/cards.txt`) | context with the cards rule only | `surfaced nsit-cards-crop-tight PreToolUse levels/street/cards.txt`; nothing if Claude Code already loaded it this session; nothing for `cat level.json`; wildcards are not expanded |
+
+Why 10: native loading fires only on the Read tool. In the live runs Claude read and edited `cards.txt` with `cat`/`sed -i`, so the rule never arrived; PreToolUse now covers files named in a Bash command.
 
 ## 8. Unseen variants
 1. find-game, folder `tools/`: `these scripts are bash, test them with bash not zsh. zsh doesn't word-split $var and it made folders with spaces once`. Session 2: edit `tools/cut_cards.sh` (rule in play) and `levels/house/level.json` (rule absent).

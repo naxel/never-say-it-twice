@@ -1,12 +1,14 @@
 """Job 3, apply a rule only where it belongs.
 
-Path rules (`paths`) are loaded by Claude Code itself when a matching file is read; the InstructionsLoaded hook
-only logs that they reached Claude. Moment rules (`on: "Tool(pattern)"`) are surfaced here, by PreToolUse, and
+Path rules (`paths`) are loaded by Claude Code itself when a matching file is read with the Read tool; the
+InstructionsLoaded hook only logs that. A Bash command that names a matching file (`cat`, `sed -i`) bypasses that,
+so PreToolUse surfaces the path rule then. Moment rules (`on: "Tool(pattern)"`) are surfaced here, by PreToolUse, and
 only for a tool call that matches. Each rule is logged as `surfaced` at most once per session.
 """
 import fnmatch
 import os
 import re
+import shlex
 from typing import List, Optional
 
 from . import redact, rules, store
@@ -64,6 +66,40 @@ def on_matches(on: str, tool: str, tool_input: dict, proj: str) -> Optional[str]
     return None
 
 
+def _globs_match(globs, rel: str) -> bool:
+    """`levels/**/cards.txt` style globs; `**/` may also match no folder at all."""
+    for g in globs or []:
+        g = str(g)
+        if fnmatch.fnmatchcase(rel, g) or fnmatch.fnmatchcase(rel, g.replace("**/", "")):
+            return True
+    return False
+
+
+def bash_paths(command: str, cwd: str, proj: str) -> List[str]:
+    """Project-relative paths of files named in a Bash command, following `cd` inside it:
+    `cd levels/bathroom; sed -i … cards.txt` -> ["levels/bathroom/cards.txt"]."""
+    out = []
+    here = cwd or proj
+    for part in command_parts(command):
+        try:
+            words = shlex.split(part)
+        except ValueError:
+            words = part.split()
+        if not words:
+            continue
+        if words[0] == "cd" and len(words) > 1:
+            here = os.path.normpath(os.path.join(here, os.path.expanduser(words[1])))
+            continue
+        for w in words[1:]:
+            if w.startswith("-") or any(c in w for c in "*?[]$`"):
+                continue
+            full = os.path.normpath(os.path.join(here, os.path.expanduser(w)))
+            rel = _rel(proj, full)
+            if rel and os.path.isfile(full) and rel not in out:
+                out.append(rel)
+    return out
+
+
 def _mark(state: dict, sid: Optional[str], rid: str) -> bool:
     """Record rid as surfaced this session; False if it already was."""
     sess = store.session(state, sid)
@@ -76,14 +112,22 @@ def _mark(state: dict, sid: Optional[str], rid: str) -> bool:
 def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
     tool = inp.get("tool_name") or ""
     ti = inp.get("tool_input") or {}
-    moment = [r for r in rules.list_rules(proj) if r.meta.get("on") and r.meta.get("status", "active") == "active"]
-    if not moment:
-        return None
+    active = [r for r in rules.list_rules(proj) if r.meta.get("status", "active") == "active"]
     hits = []
-    for r in moment:
-        target = on_matches(str(r.meta["on"]), tool, ti, proj)
-        if target:
-            hits.append((r, target))
+    for r in active:
+        if r.meta.get("on"):
+            target = on_matches(str(r.meta["on"]), tool, ti, proj)
+            if target:
+                hits.append((r, target))
+    # A path rule reaches Claude natively only when the file is read with Read. A Bash command that names a
+    # matching file (cat, sed -i, …) gets the rule here instead.
+    if tool == "Bash" and any(r.meta.get("paths") for r in active):
+        files = bash_paths(ti.get("command", ""), inp.get("cwd") or proj, proj)
+        for r in active:
+            if r.meta.get("paths") and not any(h[0].id == r.id for h in hits):
+                f = next((f for f in files if _globs_match(r.meta["paths"], f)), None)
+                if f:
+                    hits.append((r, f))
     if not hits:
         return None
     state = store.read_state(proj)

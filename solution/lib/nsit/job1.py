@@ -15,13 +15,21 @@ def _sid(inp: dict) -> Optional[str]:
     return inp.get("session_id")
 
 
+SPEAKER_NOTE = ("never-say-it-twice: this project keeps decisions in .claude/rules/nsit-*.md. Each one ends with "
+                "who said it, when and why, e.g. \"(the person said this on 2026-12-01: …)\". \"The person\" is the "
+                "person in this session, so when such a rule comes up, it is something they said: \"you said this on "
+                "2026-12-01, because …\".")
+
+
 def on_session_start(inp: dict, proj: str) -> Optional[dict]:
     if not os.path.isdir(os.path.join(proj, ".claude")) and not os.path.isdir(os.path.join(proj, ".git")):
         return None  # not a project folder we should start writing into
     state = store.read_state(proj)
     store.session(state, _sid(inp))
     store.write_state(proj, state)
-    return None
+    if not rules.list_rules(proj):
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": SPEAKER_NOTE}}
 
 
 def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
