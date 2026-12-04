@@ -1,6 +1,7 @@
 """Job 1 hooks, run as real scripts with fixture input (no Claude session)."""
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -8,7 +9,7 @@ import tempfile
 import unittest
 
 from tests import FIXTURES, ROOT, fakes, read, write
-from nsit import decisions, store, validate
+from nsit import decisions, rules, store, validate
 
 HOOKS = os.path.join(ROOT, "hooks")
 JOB1 = os.path.join(FIXTURES, "job1")
@@ -93,7 +94,9 @@ class Job1Hooks(unittest.TestCase):
         hso = out["hookSpecificOutput"]
         self.assertEqual(hso["permissionDecision"], "deny")
         self.assertIn("`why` is required", hso["permissionDecisionReason"])
-        self.assertIn("(<who>, 2026-12-04: <short reason>)", hso["permissionDecisionReason"])
+        self.assertIn("(<who>, 2026-12-04: <reason>)", hso["permissionDecisionReason"])
+        self.assertNotIn("FORMAT", hso["permissionDecisionReason"])
+        self.assertNotIn("docs/", hso["permissionDecisionReason"])
         self.assertEqual(store.read_log(self.proj)[-1]["event"], "denied")
 
     def test_rule_with_secret_denied_without_echo(self):
@@ -133,8 +136,34 @@ class Job1Hooks(unittest.TestCase):
         self.assertEqual((last["event"], last["rule"], last["trigger"]),
                          ("captured", "nsit-dry-run-not-test", "PostToolUse"))
         self.assertEqual(last["target"], ".claude/rules/nsit-dry-run-not-test.md")
-        self.assertIsNone(self.hook("stop", "stop"))
+        write(os.path.join(self.proj, "CLAUDE.md"), "# p\n\n" + rules.POINTER + "\n")
+        self.assertIsNone(self.hook("stop", "stop"))  # decision resolved, pointer present
         self.assertEqual(store.read_state(self.proj)["session"]["captured"], ["nsit-dry-run-not-test"])
+
+    def test_stop_asks_for_pointer_once(self):
+        self.hook("user_prompt_submit", "prompt_direct")
+        self.add_rule("nsit-dry-run-not-test.md", GOOD_RULE)
+        self.hook("post_tool_use", "post_write_rule", rule=GOOD_RULE)
+        out = self.hook("stop", "stop")
+        self.assertEqual(out["decision"], "block")
+        self.assertIn(rules.POINTER, out["reason"])
+        self.assertIn("nsit-dry-run-not-test", out["reason"])
+        self.assertNotIn("looks like a lasting decision", out["reason"])  # that one was captured
+        self.assertIsNone(self.hook("stop", "stop"))  # once only
+
+    def test_stop_names_decision_and_pointer_together(self):
+        self.add_rule("nsit-dry-run-not-test.md", GOOD_RULE)
+        self.hook("post_tool_use", "post_write_rule", rule=GOOD_RULE)
+        self.hook("user_prompt_submit", "prompt_relayed")  # a second decision, after the capture
+        reason = self.hook("stop", "stop")["reason"]
+        self.assertIn("the team lead said", reason)
+        self.assertIn(rules.POINTER, reason)
+
+    def test_pointer_in_dot_claude_counts(self):
+        self.add_rule("nsit-dry-run-not-test.md", GOOD_RULE)
+        write(os.path.join(self.proj, ".claude", "CLAUDE.md"), rules.POINTER + "\n")
+        self.hook("post_tool_use", "post_write_rule", rule=GOOD_RULE)
+        self.assertIsNone(self.hook("stop", "stop"))
 
     def test_plain_session_never_blocks(self):
         self.hook("user_prompt_submit", "prompt_plain")
@@ -178,6 +207,29 @@ class Noticing(unittest.TestCase):
         self.assertLessEqual(len(decisions.notice("never do X. " + "y" * 400)), decisions.PHRASE_MAX)
 
 
+class SkillIsSelfContained(unittest.TestCase):
+    SKILL = read(os.path.join(ROOT, "skills", "remember", "SKILL.md"))
+
+    def test_no_reference_to_files_outside_the_plugin(self):
+        self.assertNotIn("FORMAT", self.SKILL)
+        self.assertNotIn("docs/", self.SKILL)
+
+    def test_has_everything_the_guard_checks(self):
+        for word in ("paths", "why", "source.kind", "source.who", "source.when", "source.quote", "updated", "status",
+                     "expires_when", "400 characters", "20 lines", "(<who>, <YYYY-MM-DD>: <reason>)", "nsit-<slug>.md"):
+            with self.subTest(word=word):
+                self.assertIn(word, self.SKILL)
+        self.assertIn(rules.POINTER, self.SKILL)
+
+    def test_its_example_passes_the_guard(self):
+        example = re.search(r"```md\n(---\n.*?)```", self.SKILL, re.S).group(1)
+        self.assertEqual(validate.problems(example, "nsit-migrations-immutable.md"), [])
+
+    def test_no_scenario_specific_examples(self):
+        for word in ("--test", "tablet", "Co-Authored-By", "cards.txt", "svitlo"):
+            self.assertNotIn(word, self.SKILL)
+
+
 class Validation(unittest.TestCase):
     def test_examples_valid(self):
         for name in ("nsit-dry-run-not-test.md", "nsit-picker-frozen.md", "nsit-no-coauthor.md"):
@@ -189,6 +241,22 @@ class Validation(unittest.TestCase):
         found = validate.problems(long, "nsit-X.md")
         self.assertTrue(any("file name" in p for p in found))
         self.assertTrue(any("body is" in p for p in found))
+
+    def test_body_needs_reason_in_parentheses(self):
+        tail = " (the person, 2026-12-04: everyone on the chat thinks the schedule changed)."
+        cases = {
+            " (the person, 2026-12-04).": False,          # no reason
+            " (the person, 2026-12-04: ).": False,        # empty reason
+            " (the person: everyone on the chat).": False,  # no date
+            " (the person, 2026-12-05: wrong day).": False,  # date is not source.when
+            " (the person, relaying the team lead, 2026-12-04: staging ran them).": True,  # who with a comma
+            tail: True,
+        }
+        for new_tail, ok in cases.items():
+            with self.subTest(tail=new_tail):
+                text = GOOD_RULE.replace(tail.rstrip(".") + ".", new_tail)
+                found = [p for p in validate.problems(text, "nsit-dry-run-not-test.md") if "parenthes" in p]
+                self.assertEqual(found == [], ok, found)
 
     def test_archive_needs_reason(self):
         text = GOOD_RULE.replace("status: active", "status: ended")

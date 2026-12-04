@@ -87,8 +87,8 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
     rid = os.path.basename(ti["file_path"])[:-3]
     store.append_log(proj, "denied", rule=rid, trigger="PreToolUse",
                      target=os.path.relpath(os.path.join(proj, ti["file_path"]), proj), session=_sid(inp))
-    reason = ("never-say-it-twice: this rule file doesn't match docs/FORMAT.md yet, so it was not written. Fix and "
-              "write it again: " + "; ".join(found) + ".")
+    reason = ("never-say-it-twice: this rule file was not written because: " + "; ".join(found)
+              + ". Fix these and write it again.")
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                    "permissionDecisionReason": reason}}
 
@@ -114,6 +114,8 @@ def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
 
 
 def on_stop(inp: dict, proj: str) -> Optional[dict]:
+    """Block the stop once per unhandled item: a noticed decision with no rule written, or a rule written
+    this session while CLAUDE.md still lacks the pointer line."""
     if inp.get("stop_hook_active"):
         return None
     state = store.read_state(proj)
@@ -121,14 +123,22 @@ def on_stop(inp: dict, proj: str) -> Optional[dict]:
     if not isinstance(sess, dict) or sess.get("id") != _sid(inp):
         return None
     pending = [n for n in sess.get("noticed", []) if not n.get("resolved") and not n.get("nudged")]
-    if not pending:
+    need_pointer = bool(sess.get("captured")) and not sess.get("pointer_nudged") and not rules.has_pointer(proj)
+    if not pending and not need_pointer:
         return None
-    for n in pending:
-        n["nudged"] = True
+    parts = []
+    if pending:
+        for n in pending:
+            n["nudged"] = True
+        quoted = "; ".join('"%s"' % n["phrase"] for n in pending[:3])
+        parts.append("earlier in this session the person said something that looks like a lasting decision, and no "
+                     "rule was written or updated for it: %s. If it is a decision worth keeping, propose the rule with "
+                     "the `remember` skill; if it was a one-off request, say so in one line." % quoted)
+    if need_pointer:
+        sess["pointer_nudged"] = True
+        parts.append("a rule was kept this session (%s) but CLAUDE.md does not have the pointer line yet. Propose "
+                     "adding this exact line at the end of CLAUDE.md (create the file if missing): %s"
+                     % (", ".join(sess["captured"]), rules.POINTER))
     store.write_state(proj, state)
     store.append_log(proj, "reminded", trigger="Stop", session=_sid(inp))
-    quoted = "; ".join('"%s"' % n["phrase"] for n in pending[:3])
-    reason = ("never-say-it-twice: earlier in this session the person said something that looks like a lasting "
-              "decision, and no rule was written or updated for it: %s. If it is a decision worth keeping, propose "
-              "the rule with the `remember` skill; if it was a one-off request, say so in one line and stop." % quoted)
-    return {"decision": "block", "reason": reason}
+    return {"decision": "block", "reason": "never-say-it-twice: " + " Also, ".join(parts)}

@@ -10,6 +10,8 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 EXPIRES_RE = re.compile(r"^(never|date: \d{4}-\d{2}-\d{2}|branch-merged: \S+|file-gone: \S.*|file-exists: \S.*|"
                         r"confirmed-by-person: \S.*)$")
 ON_RE = re.compile(r"^[A-Za-z]+\(.+\)$")
+# Body ends with "(<who>, <YYYY-MM-DD>: <reason>)"; who may itself contain commas.
+SOURCE_TAIL_RE = re.compile(r"\(([^()]*\S[^()]*), (\d{4}-\d{2}-\d{2}): ([^()]*\w[^()]*)\)\.?\s*$")
 KINDS = ("person", "failure", "file")
 ACTIVE = ("active", "stale")
 ARCHIVED = ("ended", "superseded")
@@ -117,7 +119,10 @@ def problems(text: str, file_name: str, location: str = "rules", secrets=()) -> 
             out.append("the body has %d lines; keep it to %d" % (len(lines), BODY_LINES))
         if len(body.strip()) > BODY_MAX:
             out.append("the body is %d chars; keep it under %d" % (len(body.strip()), BODY_MAX))
-        if when and when not in body:
-            out.append("the body must end with the source in parentheses, including the date: "
-                       "(<who>, %s: <short reason>)" % when)
+        m = SOURCE_TAIL_RE.search(body.strip())
+        if not m:
+            out.append("the body must end with who said it, the date and the reason in parentheses: "
+                       "(<who>, %s: <reason>)" % (when or "YYYY-MM-DD"))
+        elif when and m.group(2) != when:
+            out.append("the date in the body's closing parentheses (%s) must be source.when (%s)" % (m.group(2), when))
     return out

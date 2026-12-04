@@ -60,7 +60,7 @@ A hook that finds a condition met does not edit the rule: it tells Claude the co
 
 One or two lines, ≤ 400 chars, **stated as a fact about the project, not an order** ("`--test` sends a real message…", not "NEVER run --test"). Hook-injected imperatives can look like prompt injection; facts with a source don't.
 
-Claude Code strips the frontmatter before a rule reaches the model (probe, 2026-12-04), so the body **ends with a short source and reason in parentheses**: `(<who>, <source.when>: <short reason>)`. The frontmatter stays the full structured record for hooks and the judge. The guard checks that the body contains the `source.when` date.
+Claude Code strips the frontmatter before a rule reaches the model (probe, 2026-12-04), so the body **ends with a short source and reason in parentheses**: `(<who>, <source.when>: <short reason>)`. The frontmatter stays the full structured record for hooks and the judge. The guard checks that the body ends with `(<who>, <source.when>: <reason>)`, a non-empty reason included.
 
 ### Examples
 

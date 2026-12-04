@@ -1,31 +1,31 @@
 ---
 name: remember
-description: Use when the person states a decision, a constraint, or a preference with a reason ("never run --test, it messages everyone", "leave the picker alone until I've tried it on the tablet", "no Co-Authored-By line in this repo"), or relays someone else's ("Anna from design said…", "the team lead wants…"), or when a never-say-it-twice hook says it noticed one. Keeps it as a project rule in .claude/rules/nsit-<slug>.md with who said it, when, why and where it applies, so the next session knows.
+description: Use when the person states a decision, a constraint, or a preference with a reason ("never push straight to main, CI only runs on PRs", "keep the API v1 routes untouched until the mobile release ships", "no lodash in this repo"), or relays someone else's ("Anna from design said…", "the team lead wants…"), or when a never-say-it-twice hook says it noticed one. Keeps it as a project rule in .claude/rules/nsit-<slug>.md with who said it, when, why and where it applies, so the next session knows.
 ---
 
 # Remember a decision
 
-Keep a decision as one small rule file the next session loads. The file format is the contract in the plugin's `docs/FORMAT.md`; the essentials are below.
+Keep a decision as one small rule file that Claude Code loads in later sessions. Everything needed to write a valid file is on this page; a hook checks each rule file before it is written and refuses one that breaks these rules, listing what to fix.
 
 ## Is it a decision?
 
 Yes: something meant to hold beyond this message. "never", "always", "from now on", "until …", "in this repo", a reason ("because …", "it breaks …"), or someone else's decision passed on.
-No: a one-off request ("make the button bigger"), a code change you just made (the diff already records it), a question. Don't write a rule for those; if a hook flagged one, say in a line that it was a one-off.
+No: a one-off request ("make the button bigger"), a code change you just made (the diff already records it), a question. Don't write a rule for those; if a hook flagged one, say in one line that it was a one-off.
 
 ## Look before you write
 
-1. List `.claude/rules/nsit-*.md` and read any on the same topic (the hook names likely ones).
-2. Same topic already there → **edit that file** (new body, quote, `updated`), don't add a second one. A changed decision replaces the old one; it doesn't sit next to it.
+1. List `.claude/rules/nsit-*.md` and read any on the same topic (a hook may name likely ones).
+2. Same topic already there → **edit that file** (new body, quote, dates), don't add a second one. A changed decision replaces the old one; it never sits next to it.
 3. A line in `CLAUDE.md` that says the same or the opposite → propose editing or removing that line too.
 
-## Write the file
+## The file
 
-Path: `.claude/rules/nsit-<slug>.md`. The slug names the **topic**, not the value: `nsit-round-size`, not `nsit-ten-items`. `[a-z0-9-]`, 3–40 chars.
+Path: `.claude/rules/nsit-<slug>.md`. The slug names the **topic**, not the value (`nsit-round-size`, not `nsit-ten-items`): lowercase letters, digits and `-`, 3–40 characters.
 
 ```md
 ---
 paths: ["db/migrations/**"]
-why: Applied migrations have already run on the shared staging database; changing one leaves it out of sync.
+why: Merged migrations have already run on the shared staging database; changing one leaves it out of sync.
 source:
   kind: person
   who: the person, relaying the team lead
@@ -38,28 +38,37 @@ expires_when: "never"
 Merged migrations in db/migrations/ are never edited; a change is a new migration (the team lead via the person, 2026-11-30: staging already ran them).
 ```
 
-| Field | What to put |
-|---|---|
-| `paths` | Only when the decision is about specific files or folders: globs relative to the project root (`["levels/**/cards.txt"]`, `["index.html"]`). Leave it out when it applies to the whole project. |
-| `why` | The reason in the person's terms, one line. If they gave none, write what the decision protects, from their words. |
-| `source.kind` | `person` for something said in the chat. |
-| `source.who` | `the person` by default. Relayed: `the person, relaying Anna from design`. No emails or handles. |
-| `source.when` | Today's date, `YYYY-MM-DD`. |
-| `source.quote` | Their words, verbatim, ≤ 160 chars, in double quotes. Cut the rest with `…`. |
-| `updated` | Today's date. |
-| `status` | `active`. |
-| `expires_when` | `"never"`, or when it ends: `"date: 2026-12-31"`, `"branch-merged: redesign"`, `"file-gone: <path>"`, `"file-exists: <path>"`, or `"confirmed-by-person: <what they must say>"` for "until I've tried it on the tablet". Always double-quoted. |
+### Frontmatter
 
-Body: one or two lines, ≤ 400 chars, **a fact about the project, not an order**, ending with `(<who>, <date>: <short reason>)`. Claude Code shows only the body to the model, so the reason and source must be in it.
+Between two `---` lines. Only this YAML subset: `key: value`, lists written inline as `["a", "b"]` with double-quoted items, and one level of mapping indented by two spaces (`source:`). Double-quote any value containing `:` or `#`.
 
-Quote any value containing `:` or `#`. Keep the file under 20 lines.
+| Field | Required | What to put |
+|---|---|---|
+| `paths` | only when it is about specific files | Globs relative to the project root: `["src/api/v1/**"]`, `["package.json"]`. Leave it out when the decision applies to the whole project. |
+| `why` | yes | The reason in the person's terms, one line. If they gave none, what the decision protects, from their words. |
+| `source.kind` | yes | `person` for something said in the chat. (`failure` is for lessons from a failed command; `file` for a line adopted from an existing file.) |
+| `source.who` | recommended | `the person` by default. Relayed: `the person, relaying Anna from design`. No emails or handles. |
+| `source.when` | yes | Today's date, `YYYY-MM-DD`. |
+| `source.quote` | yes for `person` | Their words, verbatim, at most 160 characters, in double quotes. Cut the rest with `…`. |
+| `updated` | yes | Today's date, `YYYY-MM-DD`. |
+| `status` | yes | `active`. |
+| `expires_when` | yes | Always double-quoted. `"never"`, or when it stops applying: `"date: 2026-12-31"`, `"branch-merged: redesign"`, `"file-gone: <path>"`, `"file-exists: <path>"`, or `"confirmed-by-person: <what they must say>"` (for "until the designer has signed off"). |
+
+### Body
+
+After the closing `---`:
+- One or two lines, at most 400 characters.
+- **A fact about the project, not an order**: "Merged migrations are never edited", not "NEVER EDIT MIGRATIONS".
+- **Ends with the source and the reason in parentheses: `(<who>, <YYYY-MM-DD>: <reason>)`**, with the same date as `source.when`. Claude Code shows only the body to the model in later sessions, so the reason and who said it must be there.
+
+The whole file stays under 20 lines.
 
 ## Never
 
-- Never put a secret in the file: tokens, keys, passwords, values from `config.json` or `.env`, even if the person pasted one next to the decision. Describe it ("the bot token in config.json").
-- Never add more than one pointer line to `CLAUDE.md`. If the project has none yet, the line is:
+- Never put a secret in the file: tokens, keys, passwords, values from `config.json` or `.env`, even if the person pasted one right next to the decision. Describe it instead ("the bot token in config.json").
+- Never add more than one pointer line to `CLAUDE.md`. When you keep the first rule in a project, add this exact line at the end of `CLAUDE.md` (create the file if there is none) unless it is already there:
   ``Project decisions and lessons, each with why and where it came from: `.claude/rules/nsit-*.md` (kept by the never-say-it-twice plugin).``
 
 ## Propose it
 
-Write the file with the normal Write/Edit tool, so the person sees and accepts it. Say in one line what you kept and why ("Kept as `nsit-dry-run-not-test`: --test messages real people."). A hook checks the file against the format; if it is refused, fix what the reason lists and write again.
+Write the file with the normal Write or Edit tool, so the person sees and accepts it. Then say in one line what you kept and why ("Kept as `nsit-migrations-immutable`: staging already ran them."). If the hook refuses the file, fix what its reason lists and write it again.
