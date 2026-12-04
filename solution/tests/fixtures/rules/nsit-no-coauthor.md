@@ -13,4 +13,4 @@ enforce:
   match: "Co-Authored-By"
   threshold: 2
 ---
-Commits in this repo have no `Co-Authored-By` trailer (the person, 2026-12-04: the history is theirs alone).
+Commits in this repo have no `Co-Authored-By` trailer (the person said this on 2026-12-04: the history is theirs alone).

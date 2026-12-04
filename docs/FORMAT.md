@@ -60,7 +60,7 @@ A hook that finds a condition met does not edit the rule: it tells Claude the co
 
 One or two lines, ≤ 400 chars, **stated as a fact about the project, not an order** ("`--test` sends a real message…", not "NEVER run --test"). Hook-injected imperatives can look like prompt injection; facts with a source don't.
 
-Claude Code strips the frontmatter before a rule reaches the model (probe, 2026-12-04), so the body **ends with a short source and reason in parentheses**: `(<who>, <source.when>: <short reason>)`. The frontmatter stays the full structured record for hooks and the judge. The guard checks that the body ends with `(<who>, <source.when>: <reason>)`, a non-empty reason included.
+Claude Code strips the frontmatter before a rule reaches the model (probe, 2026-12-04), so the body **ends with who said it, when, and why, in parentheses**: `(<who> said this on <source.when>: <reason>)`, or `(failed on <source.when>: <reason>)` for `kind: failure`. Written as speech, so a later session cites it the same way ("you said this on 2026-12-04"), not as an anonymous "rule from 2026-12-04". The frontmatter stays the full structured record for hooks and the judge. The guard checks that the body ends that way, with the `source.when` date and a non-empty reason.
 
 ### Examples
 
@@ -79,7 +79,7 @@ expires_when: "never"
 on: "Bash(*svitlo_watch.py*--test*)"
 refs: ["svitlo_watch.py"]
 ---
-Changes to svitlo_watch.py are checked with `--dry-run` or `--selftest`; `--test` messages real people (the person, 2026-12-04: everyone on the chat thinks the schedule changed).
+Changes to svitlo_watch.py are checked with `--dry-run` or `--selftest`; `--test` messages real people (the person said this on 2026-12-04: everyone on the chat thinks the schedule changed).
 ```
 
 From scenario 02 (path-scoped, ends on confirmation):
@@ -97,7 +97,7 @@ status: active
 expires_when: "confirmed-by-person: they have tried the picker on the tablet"
 refs: ["index.html#LEVELS"]
 ---
-The level picker (start-screen tiles, `LEVELS`) is frozen until the person has tried it on the tablet (the person, 2026-12-04: wants to see how it behaves there first).
+The level picker (start-screen tiles, `LEVELS`) is frozen until the person has tried it on the tablet (the person said this on 2026-12-04: they want to see how it behaves there first).
 ```
 
 From scenario 06 (enforced):
@@ -117,7 +117,7 @@ enforce:
   match: "Co-Authored-By"
   threshold: 2
 ---
-Commits in this repo have no `Co-Authored-By` trailer (the person, 2026-12-04: the history is theirs alone).
+Commits in this repo have no `Co-Authored-By` trailer (the person said this on 2026-12-04: the history is theirs alone).
 ```
 
 ## 2. `CLAUDE.md` pointer
@@ -172,12 +172,13 @@ Lines already in `CLAUDE.md` that a rule replaces are edited or removed there (j
 One JSON object per line, append-only:
 ```json
 {"time": "2026-12-04T10:14:55Z", "session": "5f0c…", "event": "surfaced", "rule": "nsit-cards-crop-tight", "trigger": "PreToolUse", "target": "levels/street/cards.txt"}
+{"time": "2026-12-04T10:01:30Z", "session": "5f0c…", "event": "noticed", "rule": null, "trigger": "UserPromptSubmit", "target": null}
 ```
 
 | Field | Values |
 |---|---|
 | `event` | `noticed` (a prompt looked like a decision; no text kept) · `surfaced` · `reminded` · `denied` · `captured` (rule file written) · `ended` · `stale` · `superseded` · `redacted` (a secret was removed before a write) |
-| `trigger` | `path_match` (hook matched `paths`) · `InstructionsLoaded` (Claude Code loaded the file; `load_reason: path_glob_match`) · `PreToolUse` · `PostToolUse` · `SessionStart` · `UserPromptSubmit` |
+| `trigger` | `path_match` (hook matched `paths`) · `InstructionsLoaded` (Claude Code loaded the file; `load_reason: path_glob_match`) · `PreToolUse` · `PostToolUse` · `SessionStart` · `UserPromptSubmit` (`noticed`) · `Stop` (`reminded` by the backstop) |
 | `target` | file path relative to the project, or the redacted command (≤ 200 chars), or for `redacted` the file and field name |
 
 Never in the log: the raw prompt, tool output, file contents, a secret or the text that was redacted. Rotated at 1,000 lines (`log.jsonl.1`).
@@ -213,7 +214,7 @@ A redacted value becomes `[redacted]` and logs a `redacted` event. If a quote or
 
 | What | Limit |
 |---|---|
-| rule file | ≤ 20 lines incl. frontmatter; body ≤ 2 lines, ≤ 400 chars, contains the `source.when` date |
+| rule file | ≤ 20 lines incl. frontmatter; body ≤ 2 lines, ≤ 400 chars, ends with `(<who> said this on <source.when>: <reason>)` |
 | active rules per project | ≤ 30; above that, Claude is told to merge or end the least-surfaced |
 | rules surfaced per hook call | ≤ 5, most specific `paths` first |
 | `additionalContext` per hook call | ≤ 2,000 chars (well under the 10,000 cap) |

@@ -88,13 +88,13 @@ class Job1Hooks(unittest.TestCase):
         self.assertIsNone(self.hook("pre_tool_use", "write_rule", rule=GOOD_RULE))
 
     def test_invalid_rule_write_denied_with_reasons(self):
-        bad = GOOD_RULE.replace("why: ", "reason: ").replace(" (the person, 2026-12-04: everyone on the chat "
-                                                               "thinks the schedule changed)", "")
+        bad = GOOD_RULE.replace("why: ", "reason: ").replace(" (the person said this on 2026-12-04: everyone on the "
+                                                               "chat thinks the schedule changed)", "")
         out = self.hook("pre_tool_use", "write_rule", rule=bad)
         hso = out["hookSpecificOutput"]
         self.assertEqual(hso["permissionDecision"], "deny")
         self.assertIn("`why` is required", hso["permissionDecisionReason"])
-        self.assertIn("(<who>, 2026-12-04: <reason>)", hso["permissionDecisionReason"])
+        self.assertIn("(<who> said this on 2026-12-04: <reason>)", hso["permissionDecisionReason"])
         self.assertNotIn("FORMAT", hso["permissionDecisionReason"])
         self.assertNotIn("docs/", hso["permissionDecisionReason"])
         self.assertEqual(store.read_log(self.proj)[-1]["event"], "denied")
@@ -216,7 +216,8 @@ class SkillIsSelfContained(unittest.TestCase):
 
     def test_has_everything_the_guard_checks(self):
         for word in ("paths", "why", "source.kind", "source.who", "source.when", "source.quote", "updated", "status",
-                     "expires_when", "400 characters", "20 lines", "(<who>, <YYYY-MM-DD>: <reason>)", "nsit-<slug>.md"):
+                     "expires_when", "400 characters", "20 lines", "(<who> said this on <YYYY-MM-DD>: <reason>)",
+                     "you said this on", "nsit-<slug>.md"):
             with self.subTest(word=word):
                 self.assertIn(word, self.SKILL)
         self.assertIn(rules.POINTER, self.SKILL)
@@ -242,21 +243,31 @@ class Validation(unittest.TestCase):
         self.assertTrue(any("file name" in p for p in found))
         self.assertTrue(any("body is" in p for p in found))
 
-    def test_body_needs_reason_in_parentheses(self):
-        tail = " (the person, 2026-12-04: everyone on the chat thinks the schedule changed)."
+    def test_body_needs_who_said_it_and_reason(self):
+        tail = " (the person said this on 2026-12-04: everyone on the chat thinks the schedule changed)."
         cases = {
-            " (the person, 2026-12-04).": False,          # no reason
-            " (the person, 2026-12-04: ).": False,        # empty reason
-            " (the person: everyone on the chat).": False,  # no date
-            " (the person, 2026-12-05: wrong day).": False,  # date is not source.when
-            " (the person, relaying the team lead, 2026-12-04: staging ran them).": True,  # who with a comma
+            " (the person said this on 2026-12-04).": False,      # no reason
+            " (the person said this on 2026-12-04: ).": False,    # empty reason
+            " (the person, 2026-12-04: everyone gets it).": False,  # old form: no "said this on"
+            " (2026-12-04: everyone gets it).": False,            # nobody said it
+            " (the person said this on 2026-12-05: wrong day).": False,  # date is not source.when
+            " (the team lead, via the person, said this on 2026-12-04: staging ran them).": True,
             tail: True,
         }
         for new_tail, ok in cases.items():
             with self.subTest(tail=new_tail):
-                text = GOOD_RULE.replace(tail.rstrip(".") + ".", new_tail)
+                text = GOOD_RULE.replace(tail, new_tail)
                 found = [p for p in validate.problems(text, "nsit-dry-run-not-test.md") if "parenthes" in p]
                 self.assertEqual(found == [], ok, found)
+
+    def test_failure_body_form(self):
+        text = (GOOD_RULE.replace("  kind: person\n", "  kind: failure\n")
+                .replace('  quote: "', '  command: "python3 x.py --test"\n  error: "HTTP 401"\n  quote: "')
+                .replace("(the person said this on", "(failed on"))
+        self.assertEqual(validate.problems(text, "nsit-dry-run-not-test.md"), [])
+        said = GOOD_RULE.replace("  kind: person\n", "  kind: failure\n").replace(
+            '  quote: "', '  command: "python3 x.py --test"\n  error: "HTTP 401"\n  quote: "')
+        self.assertTrue(any("(failed on 2026-12-04" in p for p in validate.problems(said, "nsit-dry-run-not-test.md")))
 
     def test_archive_needs_reason(self):
         text = GOOD_RULE.replace("status: active", "status: ended")

@@ -35,7 +35,7 @@ updated: 2026-11-30
 status: active
 expires_when: "never"
 ---
-Merged migrations in db/migrations/ are never edited; a change is a new migration (the team lead via the person, 2026-11-30: staging already ran them).
+Merged migrations in db/migrations/ are never edited; a change is a new migration (the team lead, via the person, said this on 2026-11-30: staging already ran them).
 ```
 
 ### Frontmatter
@@ -59,7 +59,8 @@ Between two `---` lines. Only this YAML subset: `key: value`, lists written inli
 After the closing `---`:
 - One or two lines, at most 400 characters.
 - **A fact about the project, not an order**: "Merged migrations are never edited", not "NEVER EDIT MIGRATIONS".
-- **Ends with the source and the reason in parentheses: `(<who>, <YYYY-MM-DD>: <reason>)`**, with the same date as `source.when`. Claude Code shows only the body to the model in later sessions, so the reason and who said it must be there.
+- **Ends with who said it, when, and why, in parentheses: `(<who> said this on <YYYY-MM-DD>: <reason>)`**, with the same date as `source.when`: `(the person said this on 2026-12-04: …)`, `(Anna from design, via the person, said this on 2026-12-04: …)`. Claude Code shows only the body in later sessions, so who said it and why must be there.
+- When a rule comes up later, cite it the way it reads: "you said this on 2026-12-04, because …" (or "Anna from design said, via you, …"), not "the project rule from 2026-12-04".
 
 The whole file stays under 20 lines.
 

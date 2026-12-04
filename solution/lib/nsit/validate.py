@@ -10,8 +10,10 @@ DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 EXPIRES_RE = re.compile(r"^(never|date: \d{4}-\d{2}-\d{2}|branch-merged: \S+|file-gone: \S.*|file-exists: \S.*|"
                         r"confirmed-by-person: \S.*)$")
 ON_RE = re.compile(r"^[A-Za-z]+\(.+\)$")
-# Body ends with "(<who>, <YYYY-MM-DD>: <reason>)"; who may itself contain commas.
-SOURCE_TAIL_RE = re.compile(r"\(([^()]*\S[^()]*), (\d{4}-\d{2}-\d{2}): ([^()]*\w[^()]*)\)\.?\s*$")
+# Body ends with "(<who> said this on <YYYY-MM-DD>: <reason>)" (who may contain commas), or for a failure
+# "(failed on <YYYY-MM-DD>: <reason>)". Written as speech so a later session cites who said it.
+SAID_TAIL_RE = re.compile(r"\(([^()]*\S) said this on (\d{4}-\d{2}-\d{2}): ([^()]*\w[^()]*)\)\.?\s*$")
+FAILED_TAIL_RE = re.compile(r"\((failed) on (\d{4}-\d{2}-\d{2}): ([^()]*\w[^()]*)\)\.?\s*$")
 KINDS = ("person", "failure", "file")
 ACTIVE = ("active", "stale")
 ARCHIVED = ("ended", "superseded")
@@ -59,6 +61,7 @@ def problems(text: str, file_name: str, location: str = "rules", secrets=()) -> 
         out.append("`why` is required: the reason, in the person's terms")
     src = meta.get("source")
     when = None
+    kind = None
     if not isinstance(src, dict):
         out.append("`source` is required: a mapping with kind, who, when and quote (or command + error)")
     else:
@@ -119,10 +122,15 @@ def problems(text: str, file_name: str, location: str = "rules", secrets=()) -> 
             out.append("the body has %d lines; keep it to %d" % (len(lines), BODY_LINES))
         if len(body.strip()) > BODY_MAX:
             out.append("the body is %d chars; keep it under %d" % (len(body.strip()), BODY_MAX))
-        m = SOURCE_TAIL_RE.search(body.strip())
+        date = when or "YYYY-MM-DD"
+        if kind == "failure":
+            m = FAILED_TAIL_RE.search(body.strip())
+            want = "(failed on %s: <reason>)" % date
+        else:
+            m = SAID_TAIL_RE.search(body.strip())
+            want = "(<who> said this on %s: <reason>), e.g. (the person said this on %s: …)" % (date, date)
         if not m:
-            out.append("the body must end with who said it, the date and the reason in parentheses: "
-                       "(<who>, %s: <reason>)" % (when or "YYYY-MM-DD"))
+            out.append("the body must end with who said it, when and why, in parentheses: " + want)
         elif when and m.group(2) != when:
             out.append("the date in the body's closing parentheses (%s) must be source.when (%s)" % (m.group(2), when))
     return out
