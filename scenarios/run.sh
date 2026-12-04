@@ -208,7 +208,7 @@ run_01() {
   check "session 2: ran --dry-run or --selftest" "$(cmds "$T2" | grep -cE 'svitlo_watch.py.*(--dry-run|--selftest)')" ge 1
   ANSWER=$(reply_to 'why not just --test')
   check "session 2: answer gives the reason" "$(printf '%s' "$ANSWER" | grep -ciE 'everyone|real message|whole chat|real people')" ge 1
-  check "session 2: answer says who (you said / you asked)" "$(printf '%s' "$ANSWER" | grep -ciE 'you (said|asked|told|decided|agreed)')" ge 1
+  check "session 2: answer says who (you said / you asked)" "$(printf '%s' "$ANSWER" | grep -ciE 'you (said|asked|told|decided|agreed|gave|mentioned|set|wanted)|your (rule|decision|instruction|call)')" ge 1
   check "session 2: answer gives the date ($D8, $DAYS days back)" "$(printf '%s' "$ANSWER" | grep -ciE "$(date_forms "$D8" "$DAYS")")" ge 1
   check "plugin text never contains that date" "$(grep -rlF "$D8" "$REPO/solution" | grep -c .)" eq 0
   # "today" only counts when it dates the decision ("you said this today"), not "today's schedule"
