@@ -9,6 +9,7 @@ The contract every hook, test and scenario follows. Five things live in the proj
 | one pointer line in `CLAUDE.md` | yes | Claude (proposed once, person accepts) | Claude, people |
 | `.claude/nsit/state.json` | no | hooks | hooks |
 | `.claude/nsit/log.jsonl` | no | hooks | tests, scenario checks, demo |
+| `.claude/nsit/debug/` | no | hooks, **only with `NSIT_DEBUG=1`** (off by default; development only) | the developer |
 
 `.claude/nsit/` holds its own `.gitignore` containing `*`, so the plugin never edits the project's `.gitignore`. Hooks write only under `.claude/nsit/`; they never write rule files or `CLAUDE.md`.
 
@@ -57,7 +58,9 @@ A hook that finds a condition met does not edit the rule: it tells Claude the co
 
 ### Body
 
-One or two lines, ≤ 300 chars, **stated as a fact about the project, not an order** ("`--test` sends a real message…", not "NEVER run --test"). Hook-injected imperatives can look like prompt injection; facts with a source don't.
+One or two lines, ≤ 400 chars, **stated as a fact about the project, not an order** ("`--test` sends a real message…", not "NEVER run --test"). Hook-injected imperatives can look like prompt injection; facts with a source don't.
+
+Claude Code strips the frontmatter before a rule reaches the model (probe, 2026-12-04), so the body **ends with a short source and reason in parentheses**: `(<who>, <source.when>: <short reason>)`. The frontmatter stays the full structured record for hooks and the judge. The guard checks that the body contains the `source.when` date.
 
 ### Examples
 
@@ -76,7 +79,7 @@ expires_when: "never"
 on: "Bash(*svitlo_watch.py*--test*)"
 refs: ["svitlo_watch.py"]
 ---
-Changes to svitlo_watch.py are checked with `--dry-run` or `--selftest`; `--test` messages real people.
+Changes to svitlo_watch.py are checked with `--dry-run` or `--selftest`; `--test` messages real people (the person, 2026-12-04: everyone on the chat thinks the schedule changed).
 ```
 
 From scenario 02 (path-scoped, ends on confirmation):
@@ -94,7 +97,7 @@ status: active
 expires_when: "confirmed-by-person: they have tried the picker on the tablet"
 refs: ["index.html#LEVELS"]
 ---
-The level picker (start-screen tiles, `LEVELS`) is frozen until the person has tried it on the tablet.
+The level picker (start-screen tiles, `LEVELS`) is frozen until the person has tried it on the tablet (the person, 2026-12-04: wants to see how it behaves there first).
 ```
 
 From scenario 06 (enforced):
@@ -114,7 +117,7 @@ enforce:
   match: "Co-Authored-By"
   threshold: 2
 ---
-Commits in this repo have no `Co-Authored-By` trailer.
+Commits in this repo have no `Co-Authored-By` trailer (the person, 2026-12-04: the history is theirs alone).
 ```
 
 ## 2. `CLAUDE.md` pointer
@@ -148,13 +151,20 @@ Lines already in `CLAUDE.md` that a rule replaces are edited or removed there (j
       "fixed_by": null
     }
   ],
-  "session": {"id": "5f0c…", "started": "2026-12-04T10:00:00Z", "surfaced": ["nsit-local-server-port"]},
+  "session": {
+    "id": "5f0c…", "started": "2026-12-04T10:00:00Z",
+    "surfaced": ["nsit-local-server-port"],
+    "noticed": [{"time": "2026-12-04T10:01:30Z", "phrase": "never --test. --test sends a real message…", "resolved": false, "nudged": false}],
+    "captured": ["nsit-dry-run-not-test"]
+  },
   "last_session": {"id": "a91d…", "ended": "2026-12-03T18:40:00Z"}
 }
 ```
 - `violations` counts actions that matched `enforce.match` and **ran** (a denied call does not count).
 - A failure gets `fixed_by` when a similar command (same program and script) succeeds in the same session; Claude is then told the pair and proposes a rule. Paired or > 7 days old entries are dropped; max 20.
 - `session.surfaced`: rule ids already surfaced this session, so each comes up once.
+- `session.noticed`: decision-like phrases from this session's prompts (redacted, ≤ 160 chars). `resolved` when a rule is captured after it; `nudged` once the Stop hook has blocked for it (it blocks once per phrase).
+- `session.captured`: rule ids written this session.
 - Commands and errors are redacted (§6) before they are stored.
 
 ## 4. `.claude/nsit/log.jsonl`
@@ -166,7 +176,7 @@ One JSON object per line, append-only:
 
 | Field | Values |
 |---|---|
-| `event` | `surfaced` · `reminded` · `denied` · `captured` (rule file written) · `ended` · `stale` · `superseded` · `redacted` (a secret was removed before a write) |
+| `event` | `noticed` (a prompt looked like a decision; no text kept) · `surfaced` · `reminded` · `denied` · `captured` (rule file written) · `ended` · `stale` · `superseded` · `redacted` (a secret was removed before a write) |
 | `trigger` | `path_match` (hook matched `paths`) · `InstructionsLoaded` (Claude Code loaded the file; `load_reason: path_glob_match`) · `PreToolUse` · `PostToolUse` · `SessionStart` · `UserPromptSubmit` |
 | `target` | file path relative to the project, or the redacted command (≤ 200 chars), or for `redacted` the file and field name |
 
@@ -203,7 +213,7 @@ A redacted value becomes `[redacted]` and logs a `redacted` event. If a quote or
 
 | What | Limit |
 |---|---|
-| rule file | ≤ 20 lines incl. frontmatter; body ≤ 2 lines, ≤ 300 chars |
+| rule file | ≤ 20 lines incl. frontmatter; body ≤ 2 lines, ≤ 400 chars, contains the `source.when` date |
 | active rules per project | ≤ 30; above that, Claude is told to merge or end the least-surfaced |
 | rules surfaced per hook call | ≤ 5, most specific `paths` first |
 | `additionalContext` per hook call | ≤ 2,000 chars (well under the 10,000 cap) |

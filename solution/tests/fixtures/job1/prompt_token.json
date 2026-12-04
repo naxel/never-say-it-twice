@@ -1,0 +1,7 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000a1",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "keep the token out of the repo from now on, it lives in config.json only. here it is if you need it: __TOKEN__"
+}

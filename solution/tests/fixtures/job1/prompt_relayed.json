@@ -1,0 +1,7 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000a1",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "ok thanks. the team lead said we don't touch svitlo_watch.py's selftest cases without asking her, they mirror real incidents"
+}

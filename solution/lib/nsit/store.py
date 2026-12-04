@@ -123,3 +123,20 @@ def read_log(project_dir: str) -> list:
     except OSError:
         pass
     return out
+
+
+def new_session(session_id: Optional[str]) -> dict:
+    return {"id": session_id, "started": now(), "surfaced": [], "noticed": [], "captured": []}
+
+
+def session(state: dict, session_id: Optional[str]) -> dict:
+    """This session's part of the state; starts a new one (and records the last) when the id changes."""
+    cur = state.get("session")
+    if not isinstance(cur, dict) or (session_id and cur.get("id") != session_id):
+        if isinstance(cur, dict) and cur.get("id"):
+            state["last_session"] = {"id": cur["id"], "ended": now()}
+        cur = new_session(session_id)
+        state["session"] = cur
+    for key in ("surfaced", "noticed", "captured"):
+        cur.setdefault(key, [])
+    return cur

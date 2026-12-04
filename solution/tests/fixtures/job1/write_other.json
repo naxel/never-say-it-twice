@@ -1,0 +1,12 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000a1",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "__PROJECT__/notes/nsit-ideas.md",
+    "content": "anything"
+  },
+  "tool_use_id": "toolu_o"
+}

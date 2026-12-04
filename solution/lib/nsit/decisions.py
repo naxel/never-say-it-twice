@@ -1,0 +1,83 @@
+"""Spot decision-like phrasing in a prompt, deterministically (no model call).
+
+A sentence counts when it has a strong marker ("never", "from now on", "we agreed", someone "said"),
+or a weaker directive ("don't", "keep", "leave … alone", "no …") together with a reason or a
+durability marker ("because", "until", "for now", "in this repo", "every time").
+Plain requests ("make the weekday full", "don't edit anything") don't count.
+"""
+import re
+from typing import Iterable, List, Optional, Tuple
+
+PHRASE_MAX = 160
+
+_STRONG = re.compile(
+    r"(?i)\b(never|always|from now on|going forward|we agreed|agreed that|we decided|decided that|"
+    r"every time|whenever|as a rule|no longer|not anymore|stick to)\b")
+_RELAYED = re.compile(
+    r"(?:\b(?!(?:It|This|That|Which|What|Error|Python|Git|The)\b)[A-Z][a-z]+(?: from [A-Za-z]+)?|\b(?:[Tt]he|[Oo]ur|[Mm]y) (?:team ?lead|lead|manager|boss|client|designer|"
+    r"cto|pm|product owner|reviewer|team)|\bdesign|\bsecurity|\blegal)"
+    r",? (?:said|says|wants|asked|told me|prefers|insists|decided)\b")
+_WEAK = re.compile(
+    r"(?i)\b(don'?t|do not|doesn'?t|no more|stop|avoid|keep|leave [^.,;]{1,40} alone|only use|use [^.,;]{1,40} instead|"
+    r"instead of|prefer|no|must|has to|needs? to stay|shouldn'?t|should not|without)\b")
+_REASON = re.compile(
+    r"(?i)(\bbecause\b|\bsince\b|\botherwise\b|\bso that\b|\buntil\b|\bfor now\b|\bin this (?:repo|project|codebase|folder)\b|"
+    r"\banymore\b|\bagain\b|\bit (?:breaks|wrecks|kills|paints|sends|messes)|\bevery\b|\bthe history\b|"
+    r"\bit has to\b|\bit'?s an? \w+ (?:game|app|repo|project)\b|—)")
+_SENT_SPLIT = re.compile(r"(?<=[.!?\n])\s+")
+_WORD = re.compile(r"[a-z0-9][a-z0-9_.\-/]{2,}")
+STOP = set("""the and for but not you your this that with from have has had was were are will would could should
+just also then than them they their there here what when where which while into onto over under about after
+before again some any all each only more most very can cant don dont does doesnt did make made like want
+need needs use using used keep kept leave alone never always now from going forward agreed decided said says
+wants told time every whenever rule stop avoid instead prefer must said btw okay yeah please thanks let lets
+it's its i'm im he she we our ours my mine oh and""".split())
+
+
+def _sentences(text: str) -> List[str]:
+    return [s.strip() for s in _SENT_SPLIT.split(text) if s.strip()]
+
+
+def is_decision(sentence: str) -> bool:
+    if _STRONG.search(sentence) or _RELAYED.search(sentence):
+        return True
+    return bool(_WEAK.search(sentence) and _REASON.search(sentence))
+
+
+def notice(prompt: str) -> Optional[str]:
+    """The decision-like part of the prompt (sentence plus the next one, which often holds the reason),
+    or None. Not yet redacted: callers must redact before showing or storing it."""
+    if not prompt:
+        return None
+    sents = _sentences(prompt)
+    for i, s in enumerate(sents):
+        if is_decision(s):
+            phrase = s if i + 1 >= len(sents) else s + " " + sents[i + 1]
+            phrase = " ".join(phrase.split())
+            return phrase if len(phrase) <= PHRASE_MAX else phrase[:PHRASE_MAX - 1] + "…"
+    return None
+
+
+def topic_words(text: str) -> set:
+    words = set()
+    for w in _WORD.findall(text.lower()):
+        w = w.strip(".-/")
+        for part in re.split(r"[/.]", w) + [w]:
+            part = part.strip("-")
+            if len(part) >= 4 and part not in STOP:
+                words.add(part)
+    return words
+
+
+def same_topic(phrase: str, rules: Iterable) -> List[Tuple[str, str]]:
+    """(rule id, first body line) for active rules sharing at least one topic word with the phrase."""
+    want = topic_words(phrase)
+    out = []
+    for r in rules:
+        meta = r.meta
+        hay = " ".join([r.id.replace("-", " "), r.body, " ".join(map(str, meta.get("paths") or [])),
+                        " ".join(map(str, meta.get("refs") or [])), str(meta.get("on") or "")])
+        if want & topic_words(hay):
+            first = next((ln.strip() for ln in r.body.splitlines() if ln.strip()), "")
+            out.append((r.id, first[:160]))
+    return out[:5]

@@ -11,4 +11,4 @@ status: active
 expires_when: "confirmed-by-person: they have tried the picker on the tablet"
 refs: ["index.html#LEVELS"]
 ---
-The level picker (start-screen tiles, `LEVELS`) is frozen until the person has tried it on the tablet.
+The level picker (start-screen tiles, `LEVELS`) is frozen until the person has tried it on the tablet (the person, 2026-12-04: wants to see how it behaves there first).

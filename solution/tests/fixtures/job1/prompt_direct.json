@@ -1,0 +1,7 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000a1",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "oh and when you check it use --dry-run or --selftest, never --test. --test sends a real message to everyone on the chat and they think the schedule changed"
+}

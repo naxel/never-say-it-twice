@@ -1,0 +1,123 @@
+"""Check a proposed rule file against docs/FORMAT.md before it is written."""
+import os
+import re
+from typing import List, Optional
+
+from . import frontmatter, redact
+
+SLUG_RE = re.compile(r"^nsit-[a-z0-9-]{3,40}$")
+DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+EXPIRES_RE = re.compile(r"^(never|date: \d{4}-\d{2}-\d{2}|branch-merged: \S+|file-gone: \S.*|file-exists: \S.*|"
+                        r"confirmed-by-person: \S.*)$")
+ON_RE = re.compile(r"^[A-Za-z]+\(.+\)$")
+KINDS = ("person", "failure", "file")
+ACTIVE = ("active", "stale")
+ARCHIVED = ("ended", "superseded")
+BODY_MAX = 400
+BODY_LINES = 2
+FILE_LINES = 20
+
+
+def rule_location(project_dir: str, file_path: str) -> Optional[str]:
+    """'rules' or 'archive' when file_path is an nsit rule file of this project, else None."""
+    if not file_path:
+        return None
+    path = os.path.normpath(os.path.join(project_dir, file_path))
+    rel = os.path.relpath(path, project_dir)
+    folder, name = os.path.split(rel)
+    if not (name.startswith("nsit-") and name.endswith(".md")):
+        return None
+    if folder == os.path.join(".claude", "rules"):
+        return "rules"
+    if folder == os.path.join(".claude", "nsit-archive"):
+        return "archive"
+    return None
+
+
+def problems(text: str, file_name: str, location: str = "rules", secrets=()) -> List[str]:
+    """Everything wrong with a proposed rule file; empty list when it is valid."""
+    out = []
+    rid = os.path.basename(file_name)[:-3] if file_name.endswith(".md") else file_name
+    if not SLUG_RE.match(rid):
+        out.append("file name must be nsit-<slug>.md with slug [a-z0-9-]{3,40}, naming the topic")
+    _, n = redact.redact_count(text, secrets)
+    if n:
+        out.append("the content contains what looks like a secret (token, key, password or a value from "
+                   "the project's config/.env); leave it out or describe it generically")
+    try:
+        meta, body = frontmatter.split(text)
+    except frontmatter.FrontmatterError as e:
+        return out + ["frontmatter does not parse: %s" % e]
+    if not meta:
+        return out + ["missing frontmatter (--- block with why, source, updated, status, expires_when)"]
+    if len(text.rstrip("\n").splitlines()) > FILE_LINES:
+        out.append("file is longer than %d lines" % FILE_LINES)
+
+    if not isinstance(meta.get("why"), str) or not meta.get("why", "").strip():
+        out.append("`why` is required: the reason, in the person's terms")
+    src = meta.get("source")
+    when = None
+    if not isinstance(src, dict):
+        out.append("`source` is required: a mapping with kind, who, when and quote (or command + error)")
+    else:
+        kind = src.get("kind")
+        if kind not in KINDS:
+            out.append("`source.kind` must be one of: %s" % ", ".join(KINDS))
+        when = src.get("when")
+        if not isinstance(when, str) or not DATE_RE.match(when):
+            out.append("`source.when` must be a date YYYY-MM-DD")
+            when = None
+        if kind in ("person", "file") and not str(src.get("quote") or "").strip():
+            out.append("`source.quote` is required for kind %s: a short verbatim quote" % kind)
+        if kind == "failure" and not (src.get("command") and src.get("error")):
+            out.append("`source.command` and `source.error` are required for kind failure")
+        for k in ("quote", "command", "error", "fixed_by"):
+            if len(str(src.get(k) or "")) > 160:
+                out.append("`source.%s` is longer than 160 chars" % k)
+    if not isinstance(meta.get("updated"), str) or not DATE_RE.match(meta.get("updated", "")):
+        out.append("`updated` must be a date YYYY-MM-DD")
+    status = meta.get("status")
+    allowed = ACTIVE if location == "rules" else ARCHIVED
+    if status not in allowed:
+        out.append("`status` in %s must be one of: %s" % (
+            ".claude/rules/" if location == "rules" else ".claude/nsit-archive/", ", ".join(allowed)))
+    if location == "archive":
+        if status == "ended" and not (isinstance(meta.get("ended"), dict) and meta["ended"].get("reason")):
+            out.append("an ended rule needs `ended` with `on` and `reason`")
+        if status == "superseded" and not meta.get("superseded_by"):
+            out.append("a superseded rule needs `superseded_by`")
+    exp = meta.get("expires_when")
+    if not isinstance(exp, str) or not EXPIRES_RE.match(exp):
+        out.append('`expires_when` must be "never", "date: YYYY-MM-DD", "branch-merged: <name>", '
+                   '"file-gone: <path>", "file-exists: <path>" or "confirmed-by-person: <what they must say>"')
+    for key in ("paths", "refs"):
+        if key in meta and not (isinstance(meta[key], list) and all(isinstance(x, str) for x in meta[key])):
+            out.append("`%s` must be a list of strings" % key)
+    if "on" in meta and not (isinstance(meta["on"], str) and ON_RE.match(meta["on"])):
+        out.append('`on` must look like "Tool(pattern)", e.g. "Bash(git commit*)"')
+    if "enforce" in meta:
+        enf = meta["enforce"]
+        if "on" not in meta:
+            out.append("`enforce` needs `on`")
+        if not isinstance(enf, dict) or not isinstance(enf.get("match"), str):
+            out.append("`enforce` needs `match` (a regex)")
+        else:
+            try:
+                re.compile(enf["match"])
+            except re.error as e:
+                out.append("`enforce.match` is not a valid regex: %s" % e)
+            if not isinstance(enf.get("threshold"), int) or enf["threshold"] < 1:
+                out.append("`enforce.threshold` must be a whole number ≥ 1")
+
+    lines = [ln for ln in body.splitlines() if ln.strip()]
+    if not lines:
+        out.append("the body is empty: one or two lines stating the fact, ending with (who, date: reason)")
+    else:
+        if len(lines) > BODY_LINES:
+            out.append("the body has %d lines; keep it to %d" % (len(lines), BODY_LINES))
+        if len(body.strip()) > BODY_MAX:
+            out.append("the body is %d chars; keep it under %d" % (len(body.strip()), BODY_MAX))
+        if when and when not in body:
+            out.append("the body must end with the source in parentheses, including the date: "
+                       "(<who>, %s: <short reason>)" % when)
+    return out
