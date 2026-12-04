@@ -15,18 +15,17 @@ def _sid(inp: dict) -> Optional[str]:
     return inp.get("session_id")
 
 
-SPEAKER_NOTE = ("never-say-it-twice: this project keeps decisions in .claude/rules/nsit-*.md. Each one ends with "
-                "who said it, when and why, e.g. \"(the person said this on 2026-12-01: …)\". \"The person\" is the "
-                "person in this session, so when such a rule comes up, it is something they said: \"you said this on "
-                "2026-12-01, because …\".")
+SPEAKER_NOTE = ("never-say-it-twice: this project keeps decisions as rule files (.claude/rules/nsit-*.md, "
+                ".claude/nsit-moments/nsit-*.md). Each one ends with who said it, when and why: \"(the person said "
+                "this on <date>: <reason>)\". \"The person\" is the person in this session, so when such a rule comes "
+                "up, it is something they said: \"you said this on <date>, because <reason>\".")
 
 
 def on_session_start(inp: dict, proj: str) -> Optional[dict]:
     if not os.path.isdir(os.path.join(proj, ".claude")) and not os.path.isdir(os.path.join(proj, ".git")):
         return None  # not a project folder we should start writing into
-    state = store.read_state(proj)
-    store.session(state, _sid(inp))
-    store.write_state(proj, state)
+    with store.state_txn(proj) as state:
+        store.session(state, _sid(inp))
     if not rules.list_rules(proj):
         return None
     return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": SPEAKER_NOTE}}
@@ -38,15 +37,14 @@ def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
         return None
     secrets = redact.known_secrets(proj)
     phrase = redact.redact(phrase, secrets)
-    state = store.read_state(proj)
-    sess = store.session(state, _sid(inp))
-    sess["noticed"].append({"time": store.now(), "phrase": phrase, "resolved": False, "nudged": False})
-    store.write_state(proj, state)
+    with store.state_txn(proj) as state:
+        sess = store.session(state, _sid(inp))
+        sess["noticed"].append({"time": store.now(), "phrase": phrase, "resolved": False, "nudged": False})
     store.append_log(proj, "noticed", trigger="UserPromptSubmit", session=_sid(inp))
 
     lines = [
         'never-say-it-twice noticed what may be a lasting decision in this message: "%s"' % phrase,
-        "Decisions are kept as .claude/rules/nsit-<slug>.md with the `remember` skill (who, when, quote, why, "
+        "Decisions are kept as .claude/rules/nsit-<slug>.md (or .claude/nsit-moments/ when tied to an action) with the `remember` skill (who, when, quote, why, "
         "where it applies), written as a normal file edit the person accepts. A one-off request is not a decision.",
     ]
     same = decisions.same_topic(phrase, rules.list_rules(proj))
@@ -109,13 +107,12 @@ def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
     if not validate.rule_location(proj, ti.get("file_path", "")):
         return None
     rid = os.path.basename(ti["file_path"])[:-3]
-    state = store.read_state(proj)
-    sess = store.session(state, _sid(inp))
-    if rid not in sess["captured"]:
-        sess["captured"].append(rid)
-    for n in sess["noticed"]:
-        n["resolved"] = True
-    store.write_state(proj, state)
+    with store.state_txn(proj) as state:
+        sess = store.session(state, _sid(inp))
+        if rid not in sess["captured"]:
+            sess["captured"].append(rid)
+        for n in sess["noticed"]:
+            n["resolved"] = True
     store.append_log(proj, "captured", rule=rid, trigger="PostToolUse",
                      target=os.path.relpath(os.path.join(proj, ti["file_path"]), proj), session=_sid(inp))
     return None
@@ -126,27 +123,28 @@ def on_stop(inp: dict, proj: str) -> Optional[dict]:
     this session while CLAUDE.md still lacks the pointer line."""
     if inp.get("stop_hook_active"):
         return None
-    state = store.read_state(proj)
-    sess = state.get("session")
-    if not isinstance(sess, dict) or sess.get("id") != _sid(inp):
-        return None
-    pending = [n for n in sess.get("noticed", []) if not n.get("resolved") and not n.get("nudged")]
-    need_pointer = bool(sess.get("captured")) and not sess.get("pointer_nudged") and not rules.has_pointer(proj)
+    with store.state_txn(proj) as state:
+        sess = state.get("session")
+        if not isinstance(sess, dict) or sess.get("id") != _sid(inp):
+            return None
+        pending = [n for n in sess.get("noticed", []) if not n.get("resolved") and not n.get("nudged")]
+        need_pointer = bool(sess.get("captured")) and not sess.get("pointer_nudged") and not rules.has_pointer(proj)
+        for n in pending:
+            n["nudged"] = True
+        if need_pointer:
+            sess["pointer_nudged"] = True
+        captured = list(sess.get("captured", []))
     if not pending and not need_pointer:
         return None
     parts = []
     if pending:
-        for n in pending:
-            n["nudged"] = True
         quoted = "; ".join('"%s"' % n["phrase"] for n in pending[:3])
         parts.append("earlier in this session the person said something that looks like a lasting decision, and no "
                      "rule was written or updated for it: %s. If it is a decision worth keeping, propose the rule with "
                      "the `remember` skill; if it was a one-off request, say so in one line." % quoted)
     if need_pointer:
-        sess["pointer_nudged"] = True
         parts.append("a rule was kept this session (%s) but CLAUDE.md does not have the pointer line yet. Propose "
                      "adding this exact line at the end of CLAUDE.md (create the file if missing): %s"
-                     % (", ".join(sess["captured"]), rules.POINTER))
-    store.write_state(proj, state)
+                     % (", ".join(captured), rules.POINTER))
     store.append_log(proj, "reminded", trigger="Stop", session=_sid(inp))
     return {"decision": "block", "reason": "never-say-it-twice: " + " Also, ".join(parts)}

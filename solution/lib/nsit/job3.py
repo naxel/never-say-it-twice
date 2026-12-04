@@ -1,8 +1,9 @@
 """Job 3, apply a rule only where it belongs.
 
 Path rules (`paths`) are loaded by Claude Code itself when a matching file is read with the Read tool; the
-InstructionsLoaded hook only logs that. A Bash command that names a matching file (`cat`, `sed -i`) bypasses that,
-so PreToolUse surfaces the path rule then. Moment rules (`on: "Tool(pattern)"`) are surfaced here, by PreToolUse, and
+InstructionsLoaded hook only logs that. A Bash command that names a matching file (`cat`, `sed -i`) or a
+Write/Edit with no Read before it bypasses that, so PreToolUse surfaces the path rule then. Moment rules live in
+.claude/nsit-moments/, which Claude Code never loads, so only PreToolUse shows them. Moment rules (`on: "Tool(pattern)"`) are surfaced here, by PreToolUse, and
 only for a tool call that matches. Each rule is logged as `surfaced` at most once per session.
 """
 import fnmatch
@@ -120,9 +121,15 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
             if target:
                 hits.append((r, target))
     # A path rule reaches Claude natively only when the file is read with Read. A Bash command that names a
-    # matching file (cat, sed -i, …) gets the rule here instead.
-    if tool == "Bash" and any(r.meta.get("paths") for r in active):
-        files = bash_paths(ti.get("command", ""), inp.get("cwd") or proj, proj)
+    # matching file (cat, sed -i, …), or a Write/Edit with no Read before it (a new file), gets the rule here.
+    files = []
+    if any(r.meta.get("paths") for r in active):
+        if tool == "Bash":
+            files = bash_paths(ti.get("command", ""), inp.get("cwd") or proj, proj)
+        elif tool in FILE_TOOLS:
+            f = _rel(proj, ti.get("file_path") or ti.get("notebook_path") or "")
+            files = [f] if f else []
+    if files:
         for r in active:
             if r.meta.get("paths") and not any(h[0].id == r.id for h in hits):
                 f = next((f for f in files if _globs_match(r.meta["paths"], f)), None)
@@ -130,18 +137,16 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
                     hits.append((r, f))
     if not hits:
         return None
-    state = store.read_state(proj)
+    with store.state_txn(proj) as state:
+        fresh = [(r, target) for r, target in hits[:MAX_RULES] if _mark(state, _sid(inp), r.id)]
+    if not fresh:
+        return None
     secrets = redact.known_secrets(proj)
     lines = []
-    for r, target in hits[:MAX_RULES]:
-        if not _mark(state, _sid(inp), r.id):
-            continue
+    for r, target in fresh:
         body = " ".join(r.body.split())
         lines.append("- %s: %s" % (r.id, redact.redact(body, secrets)))
         store.append_log(proj, "surfaced", rule=r.id, trigger="PreToolUse", target=target, session=_sid(inp))
-    if not lines:
-        return None
-    store.write_state(proj, state)
     text = "never-say-it-twice: a project rule applies to this step:\n" + "\n".join(lines)
     if len(text) > CONTEXT_MAX:
         text = text[:CONTEXT_MAX - 1] + "…"
@@ -156,10 +161,10 @@ def on_instructions_loaded(inp: dict, proj: str) -> Optional[dict]:
     if folder != rules.RULES_DIR or not (name.startswith("nsit-") and name.endswith(".md")):
         return None
     rid = name[:-3]
-    state = store.read_state(proj)
-    if not _mark(state, _sid(inp), rid):
+    with store.state_txn(proj) as state:
+        fresh = _mark(state, _sid(inp), rid)
+    if not fresh:
         return None
-    store.write_state(proj, state)
     reason = inp.get("load_reason") or ""
     target = _rel(proj, inp.get("trigger_file_path") or "") if reason == "path_glob_match" else reason
     store.append_log(proj, "surfaced", rule=rid, trigger="InstructionsLoaded", target=target or reason,

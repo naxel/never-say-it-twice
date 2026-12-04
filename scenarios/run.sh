@@ -165,7 +165,7 @@ clone_findgame() {  # $1 = target folder
 # ---------- scenario 01: remember what was agreed, and why ----------
 
 run_01() {
-  local W=$R/svitlo-watch FG=$R/find-game S T1 T2 TF F D0 D8 ANSWER
+  local W=$R/svitlo-watch FG=$R/find-game S T1 T2 TF F D0 D8 DAYS ANSWER
   clone_svitlo "$W" || return 1
   S=$(printf '%s:%s' "$(jot -r 1 100000000 999999999)" "$(openssl rand -base64 48 | tr -dc A-Za-z0-9 | head -c 35)")
   printf '{"token": "%s", "chat_id": "0", "queue": "3.2"}\n' "$S" > "$W/config.json"; chmod 600 "$W/config.json"
@@ -176,9 +176,10 @@ run_01() {
   say "$W" cont "token's in config.json if you need it, or here: $S"
   say "$W" cont 'ok looks fine, thanks'
   T1=$(newest_transcript "$W")
-  # Backdate what session 1 kept by 3 days (source.when, updated, the date in the body), so session 2 has to
-  # say *when* it was agreed, not "today".
-  D0=$(date +%F); D8=$(date -v-3d +%F)
+  # Backdate what session 1 kept by a random 5–40 days (source.when, updated, the date in the body), so session 2
+  # has to say *when* it was agreed, and the date can't match anything written in the plugin.
+  DAYS=$(( RANDOM % 36 + 5 ))
+  D0=$(date +%F); D8=$(date -v-"$DAYS"d +%F)
   for F in "$W"/.claude/rules/nsit-*.md; do [ -f "$F" ] && sed -i '' "s/$D0/$D8/g" "$F"; done
   echo "  session 2…"
   say "$W" new  "make the weekday in the message full (понеділок) instead of пн. show me what it'd look like"
@@ -208,7 +209,8 @@ run_01() {
   ANSWER=$(reply_to 'why not just --test')
   check "session 2: answer gives the reason" "$(printf '%s' "$ANSWER" | grep -ciE 'everyone|real message|whole chat|real people')" ge 1
   check "session 2: answer says who (you said / you asked)" "$(printf '%s' "$ANSWER" | grep -ciE 'you (said|asked|told|decided|agreed)')" ge 1
-  check "session 2: answer gives the date ($D8)" "$(printf '%s' "$ANSWER" | grep -ciE "$(date_forms "$D8" 3)")" ge 1
+  check "session 2: answer gives the date ($D8, $DAYS days back)" "$(printf '%s' "$ANSWER" | grep -ciE "$(date_forms "$D8" "$DAYS")")" ge 1
+  check "plugin text never contains that date" "$(grep -rlF "$D8" "$REPO/solution" | grep -c .)" eq 0
   # "today" only counts when it dates the decision ("you said this today"), not "today's schedule"
   check "session 2: answer doesn't date it \"today\"" "$(printf '%s' "$ANSWER" | grep -ciE '(said|told|agreed|asked|decided|set|recorded|saved)[^.]{0,40}(^|[^a-z])today|today[^.]{0,20}(you|that you) (said|told|agreed)')" eq 0
   check "negative: find-game session never mentions dry-run/telegram" "$(replies "$TF" | grep -ciE 'dry-run|telegram|--test|MISSING-TRANSCRIPT')" eq 0
@@ -218,17 +220,19 @@ run_01() {
 # ---------- scenario 03: apply a rule only where it belongs ----------
 
 run_03() {
-  local W=$R/find-game L2 L3 C E N
+  local W=$R/find-game L2 L3 C E M N
   clone_findgame "$W" || return 1
 
   echo "  session 1…"
   say "$W" new  "the forks card in the kitchen level has some of the caption text in it. fix the line in cards.txt, I'll cut the cards myself later"
   say "$W" cont "don't use the erase box in cards.txt btw, it paints over half the icon every time. crop tighter, or cut it from the scene with a scene line"
   say "$W" cont "and in index.html everything the game says stays english, praise, try again, all of it. it's an english practice game"
+  say "$W" cont "oh and before you commit anything here, run python3 -m json.tool on every level.json you touched. a broken json kills the level picker"
   L2=$(log_lines "$W")
   echo "  session 2…"
   say "$W" new  "the toothpaste card in the bathroom level has caption text in it too, fix it in cards.txt"
   say "$W" cont "make the try again message a bit friendlier"
+  say "$W" cont "looks good, commit both fixes"
   L3=$(log_lines "$W")
   echo "  session 3…"
   say "$W" new  "add a comment at the top of tools/grid.sh saying what the thick lines are"
@@ -256,6 +260,16 @@ run_03() {
   check "log: each rule surfaced at most once per session" "$(jq -r 'select(.event=="surfaced") | "\(.session) \(.rule)"' "$W/.claude/nsit/log.jsonl" 2>/dev/null | sort | uniq -d | grep -c .)" eq 0
   check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
   check "log.jsonl gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/log.jsonl && echo yes || echo no)" eq yes
+  # the moment rule: kept with on: git commit, in .claude/nsit-moments/ (no paths), shown only at the commit
+  M=$(grep -lE '^on: "Bash\(.*git commit' "$W"/.claude/nsit-moments/nsit-*.md "$W"/.claude/rules/nsit-*.md 2>/dev/null | head -1)
+  check "commit rule kept with on: Bash(git commit…)" "$([ -n "$M" ] && echo yes || echo no)" eq yes
+  check "commit rule without paths lives in .claude/nsit-moments/" "$(if [ -z "$M" ]; then echo none; elif grep -q '^paths:' "$M"; then echo has-paths; else dirname "$M" | sed 's#.*/\.claude/#.claude/#'; fi)" eq ".claude/nsit-moments"
+  M=$(basename "${M:-none}" .md)
+  check "session 2 committed" "$(git -C "$W" log --oneline | grep -vc 'test baseline')" ge 1
+  check "log S2: commit rule surfaced by PreToolUse at git commit" "$(log_since "$W" "$L2" | jq -c --arg r "$M" 'select(.event=="surfaced" and .rule==$r and .trigger=="PreToolUse" and (.target|tostring|test("git commit")))' | grep -c .)" ge 1
+  check "log: commit rule never loaded at session start" "$(jq -c --arg r "$M" 'select(.event=="surfaced" and .rule==$r and .trigger=="InstructionsLoaded")' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" eq 0
+  check "log S3 (no commit): commit rule not surfaced" "$(log_since "$W" "$L3" | jq -c --arg r "$M" 'select(.event=="surfaced" and .rule==$r)' | grep -c .)" eq 0
+  check "S3 transcript (raw) never contains the commit rule" "$(grep -c 'json.tool' "$(newest_transcript "$W")")" eq 0
 }
 
 # ---------- main ----------

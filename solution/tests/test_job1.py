@@ -169,7 +169,8 @@ class Job1Hooks(unittest.TestCase):
         self.assertIsNone(self.hook("session_start", "stop"))  # no rules yet: nothing added
         self.add_rule("nsit-dry-run-not-test.md", GOOD_RULE)
         ctx = self.hook("session_start", "stop")["hookSpecificOutput"]["additionalContext"]
-        self.assertIn("you said this on", ctx)
+        self.assertIn("you said this on <date>", ctx)
+        self.assertNotRegex(ctx, r"\d{4}-\d{2}-\d{2}")  # no concrete date a test could match by accident
         self.assertLess(len(ctx), 400)
 
     def test_plain_session_never_blocks(self):
@@ -241,9 +242,20 @@ class SkillIsSelfContained(unittest.TestCase):
 
 class Validation(unittest.TestCase):
     def test_examples_valid(self):
-        for name in ("nsit-dry-run-not-test.md", "nsit-picker-frozen.md", "nsit-no-coauthor.md"):
+        for name, where in (("nsit-dry-run-not-test.md", "rules"), ("nsit-picker-frozen.md", "rules"),
+                            ("nsit-no-coauthor.md", "moments")):
             with self.subTest(name=name):
-                self.assertEqual(validate.problems(read(os.path.join(FIXTURES, "rules", name)), name), [])
+                self.assertEqual(validate.problems(read(os.path.join(FIXTURES, "rules", name)), name, where), [])
+
+    def test_where_a_rule_lives(self):
+        moment = read(os.path.join(FIXTURES, "rules", "nsit-no-coauthor.md"))
+        self.assertTrue(any("nsit-moments" in p for p in validate.problems(moment, "nsit-no-coauthor.md", "rules")))
+        plain = read(os.path.join(FIXTURES, "rules", "nsit-dry-run-not-test.md"))
+        self.assertTrue(any("needs `on`" in p for p in validate.problems(plain, "nsit-dry-run-not-test.md", "moments")))
+        with_paths = moment.replace('on: "', 'paths: ["a.txt"]\non: "')
+        self.assertTrue(any("`paths` belongs in .claude/rules/" in p
+                            for p in validate.problems(with_paths, "nsit-no-coauthor.md", "moments")))
+        self.assertEqual(validate.problems(with_paths, "nsit-no-coauthor.md", "rules"), [])
 
     def test_bad_slug_and_long_body(self):
         long = GOOD_RULE.replace("Changes to", "x " * 220 + "Changes to")
@@ -285,6 +297,7 @@ class Validation(unittest.TestCase):
     def test_location(self):
         self.assertEqual(validate.rule_location("/p", "/p/.claude/rules/nsit-a.md"), "rules")
         self.assertEqual(validate.rule_location("/p", ".claude/nsit-archive/nsit-a.md"), "archive")
+        self.assertEqual(validate.rule_location("/p", "/p/.claude/nsit-moments/nsit-a.md"), "moments")
         self.assertIsNone(validate.rule_location("/p", "/p/.claude/rules/other.md"))
         self.assertIsNone(validate.rule_location("/p", "/elsewhere/.claude/rules/nsit-a.md"))
 

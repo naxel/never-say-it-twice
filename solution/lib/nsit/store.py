@@ -2,10 +2,12 @@
 
 safe_write() is the only function that writes to disk; it redacts first.
 """
+import contextlib
 import datetime
+import fcntl
 import json
 import os
-from typing import Optional
+from typing import Iterator, Optional
 
 from . import redact as R
 
@@ -24,6 +26,34 @@ def state_path(project_dir: str) -> str:
 
 def log_path(project_dir: str) -> str:
     return os.path.join(nsit_dir(project_dir), "log.jsonl")
+
+
+@contextlib.contextmanager
+def _locked(path: str) -> Iterator[None]:
+    """Exclusive flock on <path> (a lock file); hooks of one session can run in parallel."""
+    with open(path, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def state_txn(project_dir: str) -> Iterator[dict]:
+    """Read, change and write state.json as one step under a lock, so parallel hooks never lose an update:
+
+        with store.state_txn(proj) as state:
+            store.session(state, sid)["noticed"].append(…)
+
+    The state is written only if it changed, and not at all if the block raises."""
+    ensure_dir(project_dir)
+    with _locked(state_path(project_dir) + ".lock"):
+        state = read_state(project_dir)
+        before = json.dumps(state, sort_keys=True)
+        yield state
+        if json.dumps(state, sort_keys=True) != before:
+            write_state(project_dir, state)
 
 
 def now() -> str:
@@ -51,7 +81,7 @@ def safe_write(project_dir: str, path: str, text: str, append: bool = False, _no
         with open(path, "a", encoding="utf-8") as f:
             f.write(text)
     else:
-        tmp = path + ".tmp"
+        tmp = "%s.tmp.%d" % (path, os.getpid())  # unique: parallel writers must not share a temp file
         with open(tmp, "w", encoding="utf-8") as f:
             f.write(text)
         os.replace(tmp, path)
@@ -95,8 +125,16 @@ def append_log(project_dir: str, event: str, rule: Optional[str] = None, trigger
         target = target[:TARGET_MAX - 1] + "…"
     line = {"time": now(), "session": session, "event": event, "rule": rule, "trigger": trigger, "target": target}
     path = log_path(project_dir)
-    _rotate(path)
-    safe_write(project_dir, path, json.dumps(line, ensure_ascii=False) + "\n", append=True, _note=_note)
+    with _locked(path + ".lock"):
+        _rotate(path)
+        safe_write(project_dir, path, json.dumps(line, ensure_ascii=False) + "\n", append=True, _note=False)
+    if _note and n_redacted(line, project_dir):
+        append_log(project_dir, "redacted", target=".claude/nsit/log.jsonl", _note=False)
+
+
+def n_redacted(line: dict, project_dir: str) -> int:
+    """How many redactions a log line needs (its fields are redacted on write)."""
+    return R.redact_count(json.dumps(line, ensure_ascii=False), R.known_secrets(project_dir))[1]
 
 
 def _rotate(path: str) -> None:

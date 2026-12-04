@@ -5,6 +5,7 @@ The contract every hook, test and scenario follows. Five things live in the proj
 | Path | Committed | Written by | Read by |
 |---|---|---|---|
 | `.claude/rules/nsit-<slug>.md` | yes | Claude (proposed edit, person accepts) | Claude Code natively (`paths`), hooks, the judge |
+| `.claude/nsit-moments/nsit-<slug>.md` | yes | Claude (rules with `on` and no `paths`, person accepts) | PreToolUse only, at the matching tool call; hooks, the judge; never loaded by Claude Code |
 | `.claude/nsit-archive/nsit-<slug>.md` | yes | Claude (ended/superseded rules moved here, person accepts) | hooks, the judge; never loaded by Claude Code |
 | one pointer line in `CLAUDE.md` | yes | Claude (proposed once, person accepts) | Claude, people |
 | `.claude/nsit/state.json` | no | hooks | hooks |
@@ -13,7 +14,15 @@ The contract every hook, test and scenario follows. Five things live in the proj
 
 `.claude/nsit/` holds its own `.gitignore` containing `*`, so the plugin never edits the project's `.gitignore`. Hooks write only under `.claude/nsit/`; they never write rule files or `CLAUDE.md`.
 
-## 1. Rule file `.claude/rules/nsit-<slug>.md`
+## 1. Rule file `.claude/rules/nsit-<slug>.md` or `.claude/nsit-moments/nsit-<slug>.md`
+
+Where a rule lives decides when Claude sees it (checked by the guard):
+
+| Rule has | Lives in | Reaches Claude |
+|---|---|---|
+| `paths` | `.claude/rules/` | Claude Code loads it on a matching Read; PreToolUse adds it for a Bash command or Write/Edit naming a matching file |
+| `on`, no `paths` | `.claude/nsit-moments/` | only PreToolUse, at a matching tool call (Claude Code never loads that folder; a rule without `paths` in `.claude/rules/` would load in every session, checked in a live run 2026-12-04) |
+| neither | `.claude/rules/` | every session (a whole-project decision) |
 
 Rule id = file name without `.md`: `nsit-` + slug `[a-z0-9-]{3,40}`, naming the topic (`nsit-round-size`), not the value (`nsit-ten-items`). The topic slug is what keeps one rule per topic (§7).
 
@@ -64,7 +73,7 @@ Claude Code strips the frontmatter before a rule reaches the model (probe, 2026-
 
 ### Examples
 
-From scenario 01 (person, project-wide, with a moment):
+From scenario 01 (person, project-wide), `.claude/rules/nsit-dry-run-not-test.md`:
 ```md
 ---
 why: --test sends a real Telegram message to everyone on the chat, who then think the schedule changed.
@@ -76,13 +85,12 @@ source:
 updated: 2026-12-04
 status: active
 expires_when: "never"
-on: "Bash(*svitlo_watch.py*--test*)"
 refs: ["svitlo_watch.py"]
 ---
 Changes to svitlo_watch.py are checked with `--dry-run` or `--selftest`; `--test` messages real people (the person said this on 2026-12-04: everyone on the chat thinks the schedule changed).
 ```
 
-From scenario 02 (path-scoped, ends on confirmation):
+From scenario 02 (path-scoped, ends on confirmation), `.claude/rules/nsit-picker-frozen.md`:
 ```md
 ---
 paths: ["index.html"]
@@ -100,7 +108,7 @@ refs: ["index.html#LEVELS"]
 The level picker (start-screen tiles, `LEVELS`) is frozen until the person has tried it on the tablet (the person said this on 2026-12-04: they want to see how it behaves there first).
 ```
 
-From scenario 06 (enforced):
+From scenario 06 (tied to an action, enforced), `.claude/nsit-moments/nsit-no-coauthor.md`:
 ```md
 ---
 why: The repo's history is the person's own; commits carry no AI co-author trailer.
@@ -124,7 +132,7 @@ Commits in this repo have no `Co-Authored-By` trailer (the person said this on 2
 
 Exactly this line, added once (at the end), never more:
 ```
-Project decisions and lessons, each with why and where it came from: `.claude/rules/nsit-*.md` (kept by the never-say-it-twice plugin).
+Project decisions and lessons, each with why and where it came from: `.claude/rules/nsit-*.md`, and `.claude/nsit-moments/nsit-*.md` for ones tied to an action (kept by the never-say-it-twice plugin).
 ```
 Lines already in `CLAUDE.md` that a rule replaces are edited or removed there (job 5), not left beside the pointer.
 

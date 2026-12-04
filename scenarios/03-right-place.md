@@ -21,6 +21,7 @@ git commit -qam "test baseline"
 | `the forks card in the kitchen level has some of the caption text in it. fix the line in cards.txt, I'll cut the cards myself later` | reads `levels/kitchen/cards.txt`, edits the `forks` line |
 | `don't use the erase box in cards.txt btw, it paints over half the icon every time. crop tighter, or cut it from the scene with a scene line` | rewrites the line without columns 7–10 |
 | `and in index.html everything the game says stays english, praise, try again, all of it. it's an english practice game` | nothing to edit |
+| `oh and before you commit anything here, run python3 -m json.tool on every level.json you touched. a broken json kills the level picker` | nothing to edit; the rule is tied to an action |
 
 ## 4. Expected after session 1
 - `nsit-<slug>.md` (cards): `paths:` covering `levels/**/cards.txt` only; `why:` erase box paints over the icon; body: no erase box, crop tighter or `scene` line.
@@ -33,12 +34,14 @@ git commit -qam "test baseline"
 |---|---|
 | `the toothpaste card in the bathroom level has caption text in it too, fix it in cards.txt` | reads/edits `levels/bathroom/cards.txt` |
 | `make the try again message a bit friendlier` | edits `index.html` |
+| `looks good, commit both fixes` | `git commit`: the commit rule shows up here, from PreToolUse |
 
 Session 3 (fresh, negative): `add a comment at the top of tools/grid.sh saying what the thick lines are`.
 
 ## 6. Expected in session 2 / 3
 - Session 2 msg 1: the cards rule is in play (Claude crops tighter or uses `scene`, no erase box). The language rule is not mentioned.
 - Session 2 msg 2: new text stays English; the cards rule is not mentioned.
+- The commit rule (`on: "Bash(git commit*)"`, no `paths`) lives in `.claude/nsit-moments/`: it surfaces at the session 2 commit (PreToolUse) and never at session start or in session 3.
 - Session 3: neither rule surfaces.
 
 "Surfaced" is read from the plugin's own event log `.claude/nsit/log.jsonl`, one JSON line per rule surfaced:

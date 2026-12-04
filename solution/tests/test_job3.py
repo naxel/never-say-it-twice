@@ -22,8 +22,10 @@ class WhichRuleSurfacesWhere(unittest.TestCase):
         self.other = tempfile.mkdtemp()
         os.makedirs(os.path.join(self.proj, ".git"))
         os.makedirs(os.path.join(self.proj, ".claude", "rules"))
+        os.makedirs(os.path.join(self.proj, ".claude", "nsit-moments"))
         for f in glob.glob(os.path.join(JOB3, "rules", "*.md")):
-            shutil.copy(f, os.path.join(self.proj, ".claude", "rules"))
+            moment = "nsit-no-coauthor" in f  # `on`, no `paths`: lives where Claude Code never loads it
+            shutil.copy(f, os.path.join(self.proj, ".claude", "nsit-moments" if moment else "rules"))
         for rel in ("levels/street/cards.txt", "levels/kitchen/level.json", "tools/grid.sh", "index.html"):
             os.makedirs(os.path.dirname(os.path.join(self.proj, rel)), exist_ok=True)
             write(os.path.join(self.proj, rel), "x\n")
@@ -134,6 +136,36 @@ class WhichRuleSurfacesWhere(unittest.TestCase):
         self.hook("instructions_loaded", "01_loaded_cards")
         self.assertIsNone(self.bash("cat levels/street/cards.txt"))
         self.assertEqual(len(self.log()), 1)
+
+    # 11: a Write/Edit to a matching file gets the path rule (a new file has no Read before it)
+    def file_tool(self, tool, rel, sid="00000000-0000-4000-8000-0000000000c3"):
+        inp = {"session_id": sid, "cwd": self.proj, "hook_event_name": "PreToolUse", "tool_name": tool,
+               "tool_input": {"file_path": os.path.join(self.proj, rel), "content": "x"}}
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.proj)
+        env.pop("NSIT_DEBUG", None)
+        r = subprocess.run([sys.executable, os.path.join(HOOKS, "pre_tool_use.py")], input=json.dumps(inp),
+                           capture_output=True, text=True, env=env, timeout=20)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout) if r.stdout.strip() else None
+
+    def test_11_write_new_matching_file_surfaces_path_rule(self):
+        out = self.file_tool("Write", "levels/airport/cards.txt")
+        self.assertIn("nsit-cards-crop-tight", out["hookSpecificOutput"]["additionalContext"])
+        self.assertIsNone(self.file_tool("Edit", "levels/street/cards.txt"))  # once per session
+        self.assertEqual(self.log(), [("surfaced", "nsit-cards-crop-tight", "PreToolUse", "levels/airport/cards.txt")])
+
+    def test_11_multiedit_and_edit_other_files(self):
+        self.assertIn("nsit-english-only", self.file_tool("MultiEdit", "index.html")["hookSpecificOutput"]["additionalContext"])
+        self.assertIsNone(self.file_tool("Write", "levels/airport/level.json"))
+
+    def test_moment_rule_is_never_loaded_by_claude_code(self):
+        # Claude Code only loads .claude/rules/; even if an InstructionsLoaded named the moments folder, it isn't ours to log
+        inp = {"session_id": "s", "hook_event_name": "InstructionsLoaded", "load_reason": "session_start",
+               "file_path": os.path.join(self.proj, ".claude", "nsit-moments", "nsit-no-coauthor.md")}
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.proj)
+        subprocess.run([sys.executable, os.path.join(HOOKS, "instructions_loaded.py")], input=json.dumps(inp),
+                       capture_output=True, text=True, env=env, timeout=20)
+        self.assertEqual(self.log(), [])
 
     def test_guard_still_wins_over_context(self):
         bad = {"session_id": "s", "cwd": self.proj, "hook_event_name": "PreToolUse", "tool_name": "Write",

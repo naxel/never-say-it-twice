@@ -23,7 +23,7 @@ FILE_LINES = 20
 
 
 def rule_location(project_dir: str, file_path: str) -> Optional[str]:
-    """'rules' or 'archive' when file_path is an nsit rule file of this project, else None."""
+    """'rules', 'moments' or 'archive' when file_path is an nsit rule file of this project, else None."""
     if not file_path:
         return None
     path = os.path.normpath(os.path.join(project_dir, file_path))
@@ -33,6 +33,8 @@ def rule_location(project_dir: str, file_path: str) -> Optional[str]:
         return None
     if folder == os.path.join(".claude", "rules"):
         return "rules"
+    if folder == os.path.join(".claude", "nsit-moments"):
+        return "moments"
     if folder == os.path.join(".claude", "nsit-archive"):
         return "archive"
     return None
@@ -82,10 +84,21 @@ def problems(text: str, file_name: str, location: str = "rules", secrets=()) -> 
     if not isinstance(meta.get("updated"), str) or not DATE_RE.match(meta.get("updated", "")):
         out.append("`updated` must be a date YYYY-MM-DD")
     status = meta.get("status")
-    allowed = ACTIVE if location == "rules" else ARCHIVED
+    allowed = ARCHIVED if location == "archive" else ACTIVE
     if status not in allowed:
-        out.append("`status` in %s must be one of: %s" % (
-            ".claude/rules/" if location == "rules" else ".claude/nsit-archive/", ", ".join(allowed)))
+        out.append("`status` in .claude/%s/ must be one of: %s" % (
+            {"rules": "rules", "moments": "nsit-moments", "archive": "nsit-archive"}.get(location, location),
+            ", ".join(allowed)))
+    # Where a rule lives decides when Claude sees it: .claude/rules/ is loaded by Claude Code (every session when
+    # there are no paths), .claude/nsit-moments/ only at the matching tool call.
+    if location == "rules" and meta.get("on") and not meta.get("paths"):
+        out.append("a rule with `on` and no `paths` belongs in .claude/nsit-moments/, not .claude/rules/ (there "
+                   "Claude Code would load it in every session instead of at the moment it is for)")
+    if location == "moments":
+        if not meta.get("on"):
+            out.append("a rule in .claude/nsit-moments/ needs `on`; a rule without one belongs in .claude/rules/")
+        if meta.get("paths"):
+            out.append("a rule with `paths` belongs in .claude/rules/ (Claude Code loads it on a matching file)")
     if location == "archive":
         if status == "ended" and not (isinstance(meta.get("ended"), dict) and meta["ended"].get("reason")):
             out.append("an ended rule needs `ended` with `on` and `reason`")

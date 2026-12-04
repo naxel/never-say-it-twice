@@ -14,7 +14,7 @@ No: a one-off request ("make the button bigger"), a code change you just made (t
 
 ## Look before you write
 
-1. List `.claude/rules/nsit-*.md` and read any on the same topic (a hook may name likely ones).
+1. List `.claude/rules/nsit-*.md` and `.claude/nsit-moments/nsit-*.md` and read any on the same topic (a hook may name likely ones).
 2. Same topic already there → **edit that file** (new body, quote, dates), don't add a second one. A changed decision replaces the old one; it never sits next to it.
 3. A line in `CLAUDE.md` that says the same or the opposite → propose editing or removing that line too.
 
@@ -22,12 +22,12 @@ No: a one-off request ("make the button bigger"), a code change you just made (t
 
 Pick the narrowest that is true, so the rule shows up where it matters and nowhere else:
 - **Specific files or folders** ("in the CSS files…", "the v1 API routes…", "anything under migrations/") → `paths`.
-- **An action** ("before you commit…", "when you deploy…", "when running the tests…") → `on`.
+- **An action** ("before you commit…", "when you deploy…", "when running the tests…") → `on`, and the file goes in **`.claude/nsit-moments/`** instead of `.claude/rules/` (Claude Code would load a rule without `paths` from `.claude/rules/` in every session; from `.claude/nsit-moments/` it is shown only at the matching tool call).
 - **The whole project** ("in this repo, always…") → neither.
 
 ## The file
 
-Path: `.claude/rules/nsit-<slug>.md`. The slug names the **topic**, not the value (`nsit-round-size`, not `nsit-ten-items`): lowercase letters, digits and `-`, 3–40 characters.
+Path: `.claude/rules/nsit-<slug>.md`, or `.claude/nsit-moments/nsit-<slug>.md` for a rule with `on` and no `paths`. The slug names the **topic**, not the value (`nsit-round-size`, not `nsit-ten-items`): lowercase letters, digits and `-`, 3–40 characters.
 
 ```md
 ---
@@ -76,7 +76,7 @@ The whole file stays under 20 lines.
 
 - Never put a secret in the file: tokens, keys, passwords, values from `config.json` or `.env`, even if the person pasted one right next to the decision. Describe it instead ("the bot token in config.json").
 - Never add more than one pointer line to `CLAUDE.md`. When you keep the first rule in a project, add this exact line at the end of `CLAUDE.md` (create the file if there is none) unless it is already there:
-  ``Project decisions and lessons, each with why and where it came from: `.claude/rules/nsit-*.md` (kept by the never-say-it-twice plugin).``
+  ``Project decisions and lessons, each with why and where it came from: `.claude/rules/nsit-*.md`, and `.claude/nsit-moments/nsit-*.md` for ones tied to an action (kept by the never-say-it-twice plugin).``
 
 ## Propose it
 
