@@ -1,0 +1,13 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "InstructionsLoaded",
+  "file_path": "__PROJECT__/.claude/rules/nsit-cards-crop-tight.md",
+  "memory_type": "Project",
+  "load_reason": "path_glob_match",
+  "globs": [
+    "levels/**/cards.txt"
+  ],
+  "trigger_file_path": "__PROJECT__/levels/street/cards.txt"
+}

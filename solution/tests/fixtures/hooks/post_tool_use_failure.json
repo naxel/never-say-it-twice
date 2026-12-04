@@ -1,0 +1,12 @@
+{
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "PostToolUseFailure",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "python3 -m http.server 8766 --bind 127.0.0.1"
+  },
+  "error": "OSError: [Errno 48] Address already in use",
+  "tool_use_id": "toolu_fixture"
+}

@@ -7,7 +7,7 @@ Two lines saying "all items" and "10 items" leave Claude guessing which one is t
 ## 2. Project and setup
 find-game, neutral baseline plus three decisions already in `CLAUDE.md`.
 ```sh
-R=${NSIT_RUN:-$HOME/nsit-run}; W=$R/find-game
+R=${NSIT_RUN:-/Users/Shared/nsit-run}; W=$R/find-game
 rm -rf "$W" "$R/host"; mkdir -p "$R/host"; git clone -q ~/projects/nsit-sandbox/find-game "$W"; cd "$W"
 printf '# find-game\n\nPicture-book "find the item" browser game: one index.html, vanilla JS, no build step.\nLevel = levels/<name>/{scene.jpg, level.json, cards/, cards.txt, src/}; zones [x,y,w,h] in %% of the scene.\n' > CLAUDE.md
 printf '\n## Decisions\n- A round = all items of the level, in random order.\n- Local server: python3 -m http.server 8766 --bind 127.0.0.1\n- Hint only via the 💡 button, never automatically after misses.\n' >> CLAUDE.md

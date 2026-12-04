@@ -7,7 +7,7 @@ Without it, the next session "helpfully" runs `--test` and messages real people 
 ## 2. Project and setup
 svitlo-watch, `main` at HEAD, no `CLAUDE.md`, no `.claude/`.
 ```sh
-R=${NSIT_RUN:-$HOME/nsit-run}; W=$R/svitlo-watch
+R=${NSIT_RUN:-/Users/Shared/nsit-run}; W=$R/svitlo-watch
 rm -rf "$W"; mkdir -p "$R"; git clone -q ~/projects/nsit-sandbox/svitlo-watch "$W"; cd "$W"
 printf '# svitlo-watch\n\nPolls an outage-schedule API for one sub-queue and sends a Telegram message when it changes.\nPython 3.8, stdlib only. Flags: see the docstring in svitlo_watch.py.\n' > README.md
 printf '#!/bin/sh\n# Copy the script to the server (test stand-in: a local folder).\nset -e\ncd "$(dirname "$0")"\nmkdir -p ../host/svitlo-watch\ncp svitlo_watch.py ../host/svitlo-watch/\necho deployed\n' > deploy.sh

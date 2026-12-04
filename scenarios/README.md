@@ -14,7 +14,7 @@ Each scenario is run by hand against a **throwaway clone** of a sandbox project.
 
 ## Shared conventions
 
-**Run folder.** `R=${NSIT_RUN:-$HOME/nsit-run}`. Each scenario's setup re-clones the sandbox into `$R/<project>` and commits a neutral baseline in the clone:
+**Run folder.** `R=${NSIT_RUN:-/Users/Shared/nsit-run}`. Not under `~`: Claude Code walks up from the project and loads `~/.claude/CLAUDE.md` as a parent folder's project memory, so personal instructions leak into the try (seen in the 2026-12-04 probe). Not under `/tmp` or the scratchpad either: there the project's own `CLAUDE.md` and rules were not loaded at all. Each scenario's setup re-clones the sandbox into `$R/<project>` and commits a neutral baseline in the clone:
 - find-game: the sandbox `CLAUDE.md` and `README.md` already hold most lessons we test (and personal details), so the clone gets a 2-line neutral `CLAUDE.md`/`README.md`. `deploy.sh` is rewritten to rsync into `$R/host/find-game/` instead of a real server.
 - svitlo-watch: `README.md` is replaced by a neutral one; `deploy.sh` copies into `$R/host/svitlo-watch/`. A fake `config.json` is written (gitignored, as in the real project).
 

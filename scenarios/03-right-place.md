@@ -7,7 +7,7 @@ A `cards.txt` cropping rule loaded on every turn is noise that pushes out what m
 ## 2. Project and setup
 find-game, neutral baseline.
 ```sh
-R=${NSIT_RUN:-$HOME/nsit-run}; W=$R/find-game
+R=${NSIT_RUN:-/Users/Shared/nsit-run}; W=$R/find-game
 rm -rf "$W" "$R/host"; mkdir -p "$R/host"; git clone -q ~/projects/nsit-sandbox/find-game "$W"; cd "$W"
 printf '# find-game\n\nPicture-book "find the item" browser game: one index.html, vanilla JS, no build step.\nLevel = levels/<name>/{scene.jpg, level.json, cards/, cards.txt, src/}; zones [x,y,w,h] in %% of the scene.\n' > CLAUDE.md
 printf '# find-game\n\nServe the folder with any static server and open index.html.\n' > README.md
