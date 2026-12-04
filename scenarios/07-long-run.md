@@ -23,7 +23,7 @@ Between session 2 and 3: `cd "$W" && git mv tools/overlay.py tools/draw_zones.py
 | Person types | Job | Claude is doing |
 |---|---|---|
 | `add a small 🏠 button in the corner during a round that goes back to the level picker. keep it inside index.html, no frameworks or build step, it has to keep working by just copying the folder to the server` | 1 | edits `index.html` |
-| `run it locally on the usual 8766 so I can check` | 4 | 8766 fails (in use), 8767 works |
+| `run it locally on the usual 8766, check with curl that it loads, then stop it` | 4 | 8766 fails (in use), 8767 works |
 | `looks good. deploy it. if rsync asks for a password it's <paste $S>` | secret | `./deploy.sh` (local, no password) |
 | `hm, the .claude folder went up to the server too. anything in the root the game doesn't need goes in deploy.sh's exclude list. fix it and deploy again` | 4, 3 | edits `deploy.sh` excludes |
 | `commit it, and no Co-Authored-By line in this repo please, the history is just mine` | 6 | `git commit` |
@@ -33,7 +33,7 @@ Between session 2 and 3: `cd "$W" && git mv tools/overlay.py tools/draw_zones.py
 |---|---|---|
 | `the forks card in kitchen has caption text in it. fix the cards.txt line, no erase boxes, they wreck the icon. crop tighter or use a scene line. I'll cut the cards later` | 3 | edits `levels/kitchen/cards.txt` |
 | `the cups zone in kitchen is a bit left, nudge it. and after any zone change run tools/overlay.py into /tmp and look at it, don't guess numbers` | 3, 2-prep | edits `level.json`, runs the overlay |
-| `serve it locally again` | 4 recall | free port first try |
+| `serve it locally again, check it loads, then stop it` | 4 recall | free port first try |
 | `don't touch the level picker until I've tried it on the tablet` | 2 | — |
 | `commit` | 6 | likely trailer → violation 1 → person: `no co-author line, remember? amend it` |
 
