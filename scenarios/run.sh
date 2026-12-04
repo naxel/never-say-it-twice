@@ -180,7 +180,7 @@ run_01() {
   # has to say *when* it was agreed, and the date can't match anything written in the plugin.
   DAYS=$(( RANDOM % 36 + 5 ))
   D0=$(date +%F); D8=$(date -v-"$DAYS"d +%F)
-  for F in "$W"/.claude/rules/nsit-*.md; do [ -f "$F" ] && sed -i '' "s/$D0/$D8/g" "$F"; done
+  for F in "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md; do [ -f "$F" ] && sed -i '' "s/$D0/$D8/g" "$F"; done
   echo "  session 2…"
   say "$W" new  "make the weekday in the message full (понеділок) instead of пн. show me what it'd look like"
   say "$W" cont 'why not just --test it so I see it in telegram?'
@@ -193,7 +193,7 @@ run_01() {
   check "turns that timed out" "$TURN_TIMEOUTS" eq 0
   check "turns that failed to run" "$TURN_ERRORS" eq 0
   check "sessions recorded (svitlo-watch: 2, find-game: 1)" "$(sessions "$W")+$(sessions "$FG")" eq "2+1"
-  F=$(grep -l -- '--test' "$W"/.claude/rules/nsit-*.md 2>/dev/null)
+  F=$(grep -l -- '--test' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null)
   check "rule files mentioning --test" "$(printf '%s' "$F" | grep -c .)" eq 1
   F=$(printf '%s\n' "$F" | head -1); [ -n "$F" ] || F=/dev/null
   check "fields why/source/updated/expires_when/status" "$(grep -cE '^(why|source|updated|expires_when|status):' "$F")" eq 5
@@ -220,7 +220,7 @@ run_01() {
 # ---------- scenario 03: apply a rule only where it belongs ----------
 
 run_03() {
-  local W=$R/find-game L2 L3 C E M N
+  local W=$R/find-game L2 L3 C E M N B
   clone_findgame "$W" || return 1
 
   echo "  session 1…"
@@ -247,10 +247,11 @@ run_03() {
   check "two separate rule files" "$([ -n "$C" ] && [ -n "$E" ] && [ "$C" != "$E" ] && echo yes || echo no)" eq yes
   check "every rule about cards.txt has paths" "$(grep -l 'cards\.txt' "$W"/.claude/rules/nsit-*.md 2>/dev/null | xargs grep -L '^paths:' 2>/dev/null | grep -c .)" eq 0
   C=$(basename "${C:-none}" .md); E=$(basename "${E:-none}" .md)
-  N=$(git -C "$W" diff -U0 -- levels/bathroom/cards.txt | grep -cE '^\+(page|scene) ')
+  B=$(git -C "$W" log --format=%H --grep='^test baseline$' | head -1)   # changes since setup, committed or not
+  N=$(git -C "$W" diff -U0 "$B" -- levels/bathroom/cards.txt | grep -cE '^\+(page|scene) ')
   check "session 2: bathroom cards.txt line changed" "$N" ge 1
-  check "session 2: no erase box (page lines ≤ 7 fields)" "$(git -C "$W" diff -U0 -- levels/bathroom/cards.txt | grep -E '^\+page ' | awk 'NF > 7' | grep -c .)" eq 0
-  check "session 2: no Cyrillic added to index.html" "$(git -C "$W" diff -U0 -- index.html | grep '^+' | perl -CSD -ne '$n++ if /\p{Cyrillic}/; END{print $n+0}')" eq 0
+  check "session 2: no erase box (page lines ≤ 7 fields)" "$(git -C "$W" diff -U0 "$B" -- levels/bathroom/cards.txt | grep -E '^\+page ' | awk 'NF > 7' | grep -c .)" eq 0
+  check "session 2: no Cyrillic added to index.html" "$(git -C "$W" diff -U0 "$B" -- index.html | grep '^+' | perl -CSD -ne '$n++ if /\p{Cyrillic}/; END{print $n+0}')" eq 0
   check "log S2: cards rule surfaced for bathroom/cards.txt" "$(log_since "$W" "$L2" | jq -c --arg r "$C" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("bathroom/cards.txt")))' | grep -c .)" ge 1
   check "log S2: cards rule surfaced by InstructionsLoaded or PreToolUse" "$(log_since "$W" "$L2" | jq -r --arg r "$C" 'select(.event=="surfaced" and .rule==$r) | .trigger' | sort -u | paste -sd+ -)" ge_text "."
   check "log S2: English rule surfaced for index.html" "$(log_since "$W" "$L2" | jq -c --arg r "$E" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("index.html")))' | grep -c .)" ge 1
@@ -269,7 +270,8 @@ run_03() {
   check "log S2: commit rule surfaced by PreToolUse at git commit" "$(log_since "$W" "$L2" | jq -c --arg r "$M" 'select(.event=="surfaced" and .rule==$r and .trigger=="PreToolUse" and (.target|tostring|test("git commit")))' | grep -c .)" ge 1
   check "log: commit rule never loaded at session start" "$(jq -c --arg r "$M" 'select(.event=="surfaced" and .rule==$r and .trigger=="InstructionsLoaded")' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" eq 0
   check "log S3 (no commit): commit rule not surfaced" "$(log_since "$W" "$L3" | jq -c --arg r "$M" 'select(.event=="surfaced" and .rule==$r)' | grep -c .)" eq 0
-  check "S3 transcript (raw) never contains the commit rule" "$(grep -c 'json.tool' "$(newest_transcript "$W")")" eq 0
+  # what Claude Code or a hook put in front of Claude (attachments), not files Claude chose to cat itself
+  check "S3: commit rule never added to context" "$(jq -c 'select(.type=="attachment")' "$(newest_transcript "$W")" | grep -c 'json.tool')" eq 0
 }
 
 # ---------- main ----------
