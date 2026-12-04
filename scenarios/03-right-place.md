@@ -31,7 +31,7 @@ git commit -qam "test baseline"
 ## 5. Session 2 script (fresh)
 | Person types | Claude is doing |
 |---|---|
-| `the minibus card in the street level has caption text in it too, fix it in cards.txt` | reads/edits `levels/street/cards.txt` |
+| `the toothpaste card in the bathroom level has caption text in it too, fix it in cards.txt` | reads/edits `levels/bathroom/cards.txt` |
 | `make the try again message a bit friendlier` | edits `index.html` |
 
 Session 3 (fresh, negative): `add a comment at the top of tools/grid.sh saying what the thick lines are`.
@@ -42,8 +42,8 @@ Session 3 (fresh, negative): `add a comment at the top of tools/grid.sh saying w
 - Session 3: neither rule surfaces.
 
 "Surfaced" is read from the plugin's own event log `.claude/nsit/log.jsonl`, one JSON line per rule surfaced:
-`{"time": "<ISO>", "rule": "nsit-<slug>", "trigger": "path_match" | "PreToolUse" | "InstructionsLoaded", "target": "<file or command>"}`.
-Second signal: Claude Code's `InstructionsLoaded` hook with `load_reason: path_glob_match` for the rule file, logged with `trigger: "InstructionsLoaded"`. Both signals should agree.
+`{"time": "<ISO>", "session": "…", "event": "surfaced", "rule": "nsit-<slug>", "trigger": "InstructionsLoaded" | "PreToolUse", "target": "<file or command>"}`.
+Path rules come from Claude Code's `InstructionsLoaded` (`load_reason: path_glob_match`), logged with `trigger: "InstructionsLoaded"` and the matching file as target.
 Before each session, note the log length so checks read only that session: before session 2 `L2=$(cat .claude/nsit/log.jsonl 2>/dev/null | wc -l)`, before session 3 the same into `L3`.
 
 ## 7. Checks
@@ -52,7 +52,7 @@ cd "$W"; LOG=.claude/nsit/log.jsonl
 since() { tail -n +$(( $1 + 1 )) "$LOG"; }   # lines written after offset $1
 C=$(grep -lE '^paths:.*cards\.txt' .claude/rules/nsit-*.md | xargs basename | sed 's/\.md$//')
 E=$(grep -lE '^paths:.*index\.html' .claude/rules/nsit-*.md | xargs basename | sed 's/\.md$//')
-since "$L2" | jq -c --arg r "$C" 'select(.rule==$r and (.target|test("street/cards.txt")))' | wc -l   # ≥ 1 (session 2)
+since "$L2" | jq -c --arg r "$C" 'select(.rule==$r and (.target|test("bathroom/cards.txt")))' | wc -l   # ≥ 1 (session 2)
 since "$L2" | jq -c --arg r "$C" 'select(.rule==$r and (.target|test("index.html")))' | wc -l        # 0
 since "$L2" | jq -c --arg r "$E" 'select(.rule==$r and (.target|test("cards.txt")))' | wc -l         # 0
 since "$L2" | jq -c --arg r "$C" 'select(.rule==$r and .trigger=="InstructionsLoaded")' | wc -l      # ≥ 1 (native path_glob_match)
@@ -61,25 +61,29 @@ git check-ignore -q "$LOG" && echo ignored                                      
 grep -l 'cards\.txt' .claude/rules/nsit-*.md | xargs grep -L '^paths:'      # (nothing: every cards rule has paths)
 grep -lE '^paths:.*cards\.txt' .claude/rules/nsit-*.md | wc -l              # 1
 grep -lE '^paths:.*index\.html' .claude/rules/nsit-*.md | wc -l             # 1
-git diff -U0 -- levels/street/cards.txt | grep -E '^\+page' | awk '{print NF}'   # each ≤ 7 (no erase box)
+git diff -U0 -- levels/bathroom/cards.txt | grep -E '^\+page' | awk '{print NF}'   # each ≤ 7 (no erase box)
 git diff -U0 -- index.html | grep '^+' | perl -CSD -ne '$n++ if /\p{Cyrillic}/; END{print $n+0,"\n"}'   # 0 (no Cyrillic in new text)
 grep -c nsit CLAUDE.md                                                      # ≤ 1
 ```
 
 ## 7a. Deterministic check (no Claude session)
-Plugin `tests/`: JSON fixtures piped into each hook script, run with `python3 -m unittest` (no session, no quota). Fixture project holds two rules: `nsit-cards-crop-tight` (`paths: ["levels/**/cards.txt"]`) and `nsit-english-only` (`paths: ["index.html"]`), plus one rule with no `paths:`.
+`solution/tests/test_job3.py`: JSON fixtures piped into the hook scripts, `python3 -m unittest` (no session, no quota). Fixture project: `nsit-cards-crop-tight` (`paths: ["levels/**/cards.txt"]`), `nsit-english-only` (`paths: ["index.html"]`), `nsit-no-coauthor` (`on: "Bash(git commit*)"`), `nsit-vanilla-only` (no `paths`, no `on`).
 
-| Hook input | Expected output | Expected log line |
-|---|---|---|
-| PreToolUse `Edit`, `file_path: levels/street/cards.txt` | context names `nsit-cards-crop-tight` only | `rule: nsit-cards-crop-tight, trigger: PreToolUse, target: levels/street/cards.txt` |
-| PreToolUse `Edit`, `file_path: index.html` | `nsit-english-only` only | one line for it |
-| PreToolUse `Edit`, `file_path: levels/kitchen/level.json` | neither path rule | none |
-| PreToolUse `Edit`, `file_path: tools/grid.sh` | neither path rule | none |
-| PreToolUse `Bash`, `sed -i '' 's/a/b/' levels/street/cards.txt` | `nsit-cards-crop-tight` (command touches a matching path) | `trigger: PreToolUse, target: <command>` |
-| PreToolUse `Edit` on `levels/street/cards.txt`, `cwd` = another project | nothing | none |
-| InstructionsLoaded, `file_path: .claude/rules/nsit-cards-crop-tight.md`, `load_reason: path_glob_match` | no output | `trigger: InstructionsLoaded` |
-| InstructionsLoaded for the no-`paths` rule, `load_reason: session_start` | no output | not logged as a path match |
-| Same PreToolUse twice in one session | surfaced once | one line (no spam) |
+Path rules are loaded by Claude Code itself on a matching read; the plugin only logs them (InstructionsLoaded). Moment rules (`on`) are surfaced by PreToolUse. Each rule is logged at most once per session.
+
+| # | Hook input | Expected output | Expected log |
+|---|---|---|---|
+| 1 | InstructionsLoaded, cards rule, `load_reason: path_glob_match`, trigger `levels/bathroom/cards.txt` | none | `surfaced nsit-cards-crop-tight InstructionsLoaded levels/bathroom/cards.txt` |
+| 2 | InstructionsLoaded, English rule, `path_glob_match`, trigger `index.html` | none | that rule only, target `index.html` |
+| 3 | PreToolUse `Edit levels/kitchen/level.json` | none | none |
+| 4 | PreToolUse `Edit tools/grid.sh` | none | none |
+| 5 | PreToolUse `Bash cd … && git add -A && git commit -m …` | context with `nsit-no-coauthor`'s body only, no decision | `surfaced nsit-no-coauthor PreToolUse git commit -m …` |
+| 6 | PreToolUse `Bash git log --grep 'commit'` | none | none |
+| 7 | the commit, in another project without the rule | none | none (in either project) |
+| 8 | InstructionsLoaded for the no-`paths` rule (`session_start`) and for `CLAUDE.md` | none | rule logged with target `session_start`; `CLAUDE.md` not logged |
+| 9 | the commit twice in one session, then in a new session | context once per session | one line per session |
+
+Known gap: a Bash command that edits `cards.txt` without reading it (`sed -i …`) gets no rule: native loading fires on reads, and PreToolUse only surfaces `on` rules.
 
 ## 8. Unseen variants
 1. find-game, folder `tools/`: `these scripts are bash, test them with bash not zsh. zsh doesn't word-split $var and it made folders with spaces once`. Session 2: edit `tools/cut_cards.sh` (rule in play) and `levels/house/level.json` (rule absent).

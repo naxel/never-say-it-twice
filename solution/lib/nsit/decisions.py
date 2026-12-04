@@ -19,11 +19,11 @@ _RELAYED = re.compile(
     r",? (?:said|says|wants|asked|told me|prefers|insists|decided)\b")
 _WEAK = re.compile(
     r"(?i)\b(don'?t|do not|doesn'?t|no more|stop|avoid|keep|leave [^.,;]{1,40} alone|only use|use [^.,;]{1,40} instead|"
-    r"instead of|prefer|no|must|has to|needs? to stay|shouldn'?t|should not|without)\b")
+    r"instead of|prefer|no|must|has to|needs? to stay|stays?|shouldn'?t|should not|without)\b")
 _REASON = re.compile(
     r"(?i)(\bbecause\b|\bsince\b|\botherwise\b|\bso that\b|\buntil\b|\bfor now\b|\bin this (?:repo|project|codebase|folder)\b|"
     r"\banymore\b|\bagain\b|\bit (?:breaks|wrecks|kills|paints|sends|messes)|\bevery\b|\bthe history\b|"
-    r"\bit has to\b|\bit'?s an? \w+ (?:game|app|repo|project)\b|—)")
+    r"\bit has to\b|\bit'?s an? [\w -]{0,30}?\b(?:game|app|repo|project|tool|site|library|service)\b|—)")
 _SENT_SPLIT = re.compile(r"(?<=[.!?\n])\s+")
 _WORD = re.compile(r"[a-z0-9][a-z0-9_.\-/]{2,}")
 STOP = set("""the and for but not you your this that with from have has had was were are will would could should

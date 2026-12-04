@@ -32,6 +32,27 @@ def _debug_dump(event: str, inp: dict, proj: Optional[str]) -> None:
     store.safe_write(proj, path, json.dumps(inp, ensure_ascii=False, indent=1) + "\n")
 
 
+def chain(*handlers: Callable[[dict, str], Optional[dict]]) -> Callable[[dict, str], Optional[dict]]:
+    """Run handlers in order. A PreToolUse deny (or a Stop block) wins at once; otherwise the
+    additionalContext texts of all handlers are joined into one output."""
+    def run_all(inp: dict, proj: str) -> Optional[dict]:
+        contexts, event = [], None
+        for h in handlers:
+            out = h(inp, proj)
+            if not out:
+                continue
+            hso = out.get("hookSpecificOutput") or {}
+            if hso.get("permissionDecision") == "deny" or out.get("decision") == "block":
+                return out
+            if hso.get("additionalContext"):
+                contexts.append(hso["additionalContext"])
+                event = hso.get("hookEventName")
+        if not contexts:
+            return None
+        return {"hookSpecificOutput": {"hookEventName": event, "additionalContext": "\n\n".join(contexts)}}
+    return run_all
+
+
 def run(event: str, handler: Optional[Callable[[dict, str], Optional[dict]]] = None) -> None:
     """Read stdin, call handler(input, project_dir), print its JSON output if any. Always exit 0."""
     try:

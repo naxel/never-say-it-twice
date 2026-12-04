@@ -18,6 +18,13 @@ No: a one-off request ("make the button bigger"), a code change you just made (t
 2. Same topic already there → **edit that file** (new body, quote, dates), don't add a second one. A changed decision replaces the old one; it never sits next to it.
 3. A line in `CLAUDE.md` that says the same or the opposite → propose editing or removing that line too.
 
+## Where does it apply?
+
+Pick the narrowest that is true, so the rule shows up where it matters and nowhere else:
+- **Specific files or folders** ("in the CSS files…", "the v1 API routes…", "anything under migrations/") → `paths`.
+- **An action** ("before you commit…", "when you deploy…", "when running the tests…") → `on`.
+- **The whole project** ("in this repo, always…") → neither.
+
 ## The file
 
 Path: `.claude/rules/nsit-<slug>.md`. The slug names the **topic**, not the value (`nsit-round-size`, not `nsit-ten-items`): lowercase letters, digits and `-`, 3–40 characters.
@@ -44,7 +51,8 @@ Between two `---` lines. Only this YAML subset: `key: value`, lists written inli
 
 | Field | Required | What to put |
 |---|---|---|
-| `paths` | only when it is about specific files | Globs relative to the project root: `["src/api/v1/**"]`, `["package.json"]`. Leave it out when the decision applies to the whole project. |
+| `paths` | when it is about specific files or folders | Globs relative to the project root: `["src/api/v1/**"]`, `["package.json"]`, `["content/**/*.md"]`. Claude Code then loads the rule only when a matching file is read. Leave it out only for a decision about the whole project. |
+| `on` | when it is about an action, not a file | The moment it applies, as `"Tool(pattern)"`: `"Bash(git commit*)"` (before a commit), `"Bash(*migrate*)"` (running migrations), `"Bash(*deploy*)"` (on deploy), `"Edit(db/schema.sql)"` (editing one file). The rule is shown only when a matching tool call happens. Always double-quoted. |
 | `why` | yes | The reason in the person's terms, one line. If they gave none, what the decision protects, from their words. |
 | `source.kind` | yes | `person` for something said in the chat. (`failure` is for lessons from a failed command; `file` for a line adopted from an existing file.) |
 | `source.who` | recommended | `the person` by default. Relayed: `the person, relaying Anna from design`. No emails or handles. |

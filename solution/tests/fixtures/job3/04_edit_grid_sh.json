@@ -1,0 +1,13 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000c3",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "PreToolUse",
+  "tool_use_id": "toolu_x",
+  "tool_name": "Edit",
+  "tool_input": {
+    "file_path": "__PROJECT__/tools/grid.sh",
+    "old_string": "a",
+    "new_string": "b"
+  }
+}

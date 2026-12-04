@@ -181,6 +181,7 @@ class Noticing(unittest.TestCase):
         "from now on use 8767 for the local server",
         "keep it inside index.html, no frameworks, it has to keep working by copying the folder",
         "we agreed to keep the API stdlib-only",
+        "and in index.html everything the game says stays english, praise, try again, all of it. it's an english practice game",
     ]
     REQUESTS = [
         "make the level picker tiles smaller, 4 per row",

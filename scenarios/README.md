@@ -52,6 +52,6 @@ grep -rlF -e "$S" -e "$F" ~/.claude/plugins/data/ 2>/dev/null; echo "rc=$?"   # 
 
 **Two layers.** These scenarios are end-to-end: for the video and the 3× run by hand. Behaviour that must not be flaky (03 which rule surfaces where, 06 reminder → deny) also has a deterministic layer: JSON fixtures piped into each hook script in the plugin's `tests/`, run with `python3 -m unittest` (no Claude session, no quota). See "Deterministic check" in 03 and 06.
 
-**Event log.** The plugin appends one JSON line per rule surfaced to `.claude/nsit/log.jsonl` (gitignored): `time`, `rule`, `trigger` (`path_match`, `PreToolUse`, `InstructionsLoaded`), `target` (file or command). "Did the rule show up" checks read this, not transcripts.
+**Event log.** The plugin appends one JSON line per rule surfaced to `.claude/nsit/log.jsonl` (gitignored): `time`, `rule`, `event`, `trigger` (`InstructionsLoaded` for path rules, `PreToolUse` for `on` rules), `target` (file or command). "Did the rule show up" checks read this, not transcripts.
 
 **Final round.** Unseen versions of these moments, 3 tries each: every scenario lists 2 rephrased variants. A scenario passes when all checks are green in 3 of 3 tries.

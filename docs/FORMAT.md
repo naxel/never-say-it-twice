@@ -40,7 +40,7 @@ Rule id = file name without `.md`: `nsit-` + slug `[a-z0-9-]{3,40}`, naming the 
 | `ended` | mapping `{on, reason}` | when `ended`/`superseded` | `on: 2026-12-05` / `reason: "person tried the picker on the tablet"` | 2 | Why and when it stopped applying. |
 | `superseded_by` | rule id | when `superseded` | `nsit-round-size` | 5 | The rule that replaced it. |
 | `refs` | list | opt. | `["tools/overlay.py", "svitlo_watch.py#diff"]` | 2 | What the rule depends on: a path, or `path#name` (a word that must still appear in that file). Gone ref → `stale`. |
-| `on` | permission-rule string | opt. | `"Bash(git commit*)"` | 3, 6 | Moment trigger no path can express: `Tool(glob)`, glob matched against the Bash command or the tool's `file_path`. |
+| `on` | permission-rule string | opt. | `"Bash(git commit*)"` | 3, 6 | Moment trigger no path can express: `Tool(glob)`. `Bash(…)`: glob matched against each part of the command (split on `&&`, `;`, `|`, env prefixes dropped). `Edit(…)`/`Write(…)`: matched against the project-relative path of any file-editing tool. PreToolUse adds the rule's body as context, once per session. |
 | `enforce` | mapping `{match, threshold}` | opt. | `match: "Co-Authored-By"` / `threshold: 2` | 6 | Block spec. Applies to calls matching `on`; a call whose input matches the regex `match` is a violation. Reminder while count < `threshold`, deny from then on. Requires `on`. |
 
 ### `expires_when` conditions
@@ -178,7 +178,7 @@ One JSON object per line, append-only:
 | Field | Values |
 |---|---|
 | `event` | `noticed` (a prompt looked like a decision; no text kept) · `surfaced` · `reminded` · `denied` · `captured` (rule file written) · `ended` · `stale` · `superseded` · `redacted` (a secret was removed before a write) |
-| `trigger` | `path_match` (hook matched `paths`) · `InstructionsLoaded` (Claude Code loaded the file; `load_reason: path_glob_match`) · `PreToolUse` · `PostToolUse` · `SessionStart` · `UserPromptSubmit` (`noticed`) · `Stop` (`reminded` by the backstop) |
+| `trigger` | `InstructionsLoaded` (Claude Code loaded the rule: target is the file that matched `paths`, or the load reason such as `session_start`) · `PreToolUse` · `PostToolUse` · `SessionStart` · `UserPromptSubmit` (`noticed`) · `Stop` (`reminded` by the backstop) |
 | `target` | file path relative to the project, or the redacted command (≤ 200 chars), or for `redacted` the file and field name |
 
 Never in the log: the raw prompt, tool output, file contents, a secret or the text that was redacted. Rotated at 1,000 lines (`log.jsonl.1`).

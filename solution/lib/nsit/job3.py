@@ -1,0 +1,123 @@
+"""Job 3, apply a rule only where it belongs.
+
+Path rules (`paths`) are loaded by Claude Code itself when a matching file is read; the InstructionsLoaded hook
+only logs that they reached Claude. Moment rules (`on: "Tool(pattern)"`) are surfaced here, by PreToolUse, and
+only for a tool call that matches. Each rule is logged as `surfaced` at most once per session.
+"""
+import fnmatch
+import os
+import re
+from typing import List, Optional
+
+from . import redact, rules, store
+
+ON_RE = re.compile(r"^\s*([A-Za-z]+)\((.*)\)\s*$")
+FILE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
+MAX_RULES = 5
+CONTEXT_MAX = 2000
+_SPLIT = re.compile(r"\s*(?:&&|\|\||;|\||\n)\s*")
+_ENV_PREFIX = re.compile(r"^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+")
+
+
+def _sid(inp: dict) -> Optional[str]:
+    return inp.get("session_id")
+
+
+def _rel(proj: str, path: str) -> str:
+    if not path:
+        return ""
+    full = os.path.normpath(os.path.join(proj, path))
+    rel = os.path.relpath(full, proj)
+    return "" if rel.startswith("..") else rel
+
+
+def command_parts(command: str) -> List[str]:
+    """`cd x && FOO=1 git commit -m y` -> ["cd x", "git commit -m y"] (env prefixes dropped)."""
+    out = []
+    for part in _SPLIT.split(command or ""):
+        part = _ENV_PREFIX.sub("", part.strip())
+        if part:
+            out.append(part)
+    return out
+
+
+def on_matches(on: str, tool: str, tool_input: dict, proj: str) -> Optional[str]:
+    """The matched target (command part or file path) when `on` matches this tool call, else None."""
+    m = ON_RE.match(on or "")
+    if not m:
+        return None
+    want, pattern = m.group(1), m.group(2).strip()
+    if want == "Bash":
+        if tool != "Bash":
+            return None
+        for part in command_parts(tool_input.get("command", "")):
+            if fnmatch.fnmatchcase(part, pattern):
+                return part
+        return None
+    if want in FILE_TOOLS:
+        if tool not in FILE_TOOLS:
+            return None
+        rel = _rel(proj, tool_input.get("file_path") or tool_input.get("notebook_path") or "")
+        return rel if rel and fnmatch.fnmatchcase(rel, pattern) else None
+    if want == tool:  # any other tool, matched on its name only
+        return tool
+    return None
+
+
+def _mark(state: dict, sid: Optional[str], rid: str) -> bool:
+    """Record rid as surfaced this session; False if it already was."""
+    sess = store.session(state, sid)
+    if rid in sess["surfaced"]:
+        return False
+    sess["surfaced"].append(rid)
+    return True
+
+
+def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
+    tool = inp.get("tool_name") or ""
+    ti = inp.get("tool_input") or {}
+    moment = [r for r in rules.list_rules(proj) if r.meta.get("on") and r.meta.get("status", "active") == "active"]
+    if not moment:
+        return None
+    hits = []
+    for r in moment:
+        target = on_matches(str(r.meta["on"]), tool, ti, proj)
+        if target:
+            hits.append((r, target))
+    if not hits:
+        return None
+    state = store.read_state(proj)
+    secrets = redact.known_secrets(proj)
+    lines = []
+    for r, target in hits[:MAX_RULES]:
+        if not _mark(state, _sid(inp), r.id):
+            continue
+        body = " ".join(r.body.split())
+        lines.append("- %s: %s" % (r.id, redact.redact(body, secrets)))
+        store.append_log(proj, "surfaced", rule=r.id, trigger="PreToolUse", target=target, session=_sid(inp))
+    if not lines:
+        return None
+    store.write_state(proj, state)
+    text = "never-say-it-twice: a project rule applies to this step:\n" + "\n".join(lines)
+    if len(text) > CONTEXT_MAX:
+        text = text[:CONTEXT_MAX - 1] + "…"
+    return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": text}}
+
+
+def on_instructions_loaded(inp: dict, proj: str) -> Optional[dict]:
+    """Log an nsit rule that Claude Code loaded: target = the file that triggered it, or the load reason."""
+    path = inp.get("file_path") or ""
+    rel = _rel(proj, path)
+    folder, name = os.path.split(rel)
+    if folder != rules.RULES_DIR or not (name.startswith("nsit-") and name.endswith(".md")):
+        return None
+    rid = name[:-3]
+    state = store.read_state(proj)
+    if not _mark(state, _sid(inp), rid):
+        return None
+    store.write_state(proj, state)
+    reason = inp.get("load_reason") or ""
+    target = _rel(proj, inp.get("trigger_file_path") or "") if reason == "path_glob_match" else reason
+    store.append_log(proj, "surfaced", rule=rid, trigger="InstructionsLoaded", target=target or reason,
+                     session=_sid(inp))
+    return None

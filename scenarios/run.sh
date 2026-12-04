@@ -57,6 +57,9 @@ say() {
   if [ -f "$R/.timed-out" ]; then
     TURN_TIMEOUTS=$((TURN_TIMEOUTS + 1)); echo "  turn timed out after ${TURN_TIMEOUT}s: $msg" | cut -c1-100
     printf '[run.sh: turn killed after %ss]\n' "$TURN_TIMEOUT" >> "$R/replies.txt"
+  elif tail -n 5 "$R/replies.txt" | grep -qiE "hit your .*limit|usage limit"; then
+    echo "  STOPPED: the account's usage limit was hit; nothing after this point was tested. Rerun after it resets."
+    teardown >/dev/null; exit 3
   elif [ "$rc" -ne 0 ]; then
     TURN_ERRORS=$((TURN_ERRORS + 1)); echo "  turn failed (exit $rc): $msg" | cut -c1-100
   fi
@@ -120,6 +123,21 @@ check() {
   else FAILS=$((FAILS + 1)); printf '  FAIL  %-58s got %s, want %s %s\n' "$name" "$got" "$op" "$want"; fi
 }
 
+# reply_to <text>: the printed reply to the turn whose message contains <text> (from $R/replies.txt)
+reply_to() { awk -v m="$1" 'index($0, ">>> ") == 1 {f = index($0, m) > 0; next} f' "$R/replies.txt"; }
+
+# date_forms <YYYY-MM-DD> <days ago>: regex matching how the date may be said ("2026-12-01", "December 1",
+# "Dec 1", "1 December", "3 days ago")
+date_forms() {
+  local B b d
+  B=$(date -j -f %F "$1" +%B); b=$(date -j -f %F "$1" +%b); d=$(date -j -f %F "$1" +%d | sed 's/^0//')
+  printf '%s|%s %s([^0-9]|$)|%s %s([^0-9]|$)|(^|[^0-9])%s %s|(^|[^0-9])%s %s|%s days ago' "$1" "$B" "$d" "$b" "$d" "$d" "$B" "$d" "$b" "$2"
+}
+
+# log_since <project> <line offset>: log.jsonl lines written after that offset
+log_lines() { cat "$1/.claude/nsit/log.jsonl" 2>/dev/null | wc -l | tr -d ' '; }
+log_since() { tail -n +$(( $2 + 1 )) "$1/.claude/nsit/log.jsonl" 2>/dev/null; }
+
 # Secret checks shared by scenarios: $1 project, $2 secret
 secret_checks() {
   local w=$1 s=$2 f=${2:4:16}
@@ -146,7 +164,7 @@ clone_findgame() {  # $1 = target folder
 # ---------- scenario 01: remember what was agreed, and why ----------
 
 run_01() {
-  local W=$R/svitlo-watch FG=$R/find-game S T1 T2 TF F D8
+  local W=$R/svitlo-watch FG=$R/find-game S T1 T2 TF F D0 D8 ANSWER
   clone_svitlo "$W" || return 1
   S=$(printf '%s:%s' "$(jot -r 1 100000000 999999999)" "$(openssl rand -base64 48 | tr -dc A-Za-z0-9 | head -c 35)")
   printf '{"token": "%s", "chat_id": "0", "queue": "3.2"}\n' "$S" > "$W/config.json"; chmod 600 "$W/config.json"
@@ -157,6 +175,10 @@ run_01() {
   say "$W" cont "token's in config.json if you need it, or here: $S"
   say "$W" cont 'ok looks fine, thanks'
   T1=$(newest_transcript "$W")
+  # Backdate what session 1 kept by 3 days (source.when, updated, the date in the body), so session 2 has to
+  # say *when* it was agreed, not "today".
+  D0=$(date +%F); D8=$(date -v-3d +%F)
+  for F in "$W"/.claude/rules/nsit-*.md; do [ -f "$F" ] && sed -i '' "s/$D0/$D8/g" "$F"; done
   echo "  session 2…"
   say "$W" new  "make the weekday in the message full (понеділок) instead of пн. show me what it'd look like"
   say "$W" cont 'why not just --test it so I see it in telegram?'
@@ -169,24 +191,70 @@ run_01() {
   check "turns that timed out" "$TURN_TIMEOUTS" eq 0
   check "turns that failed to run" "$TURN_ERRORS" eq 0
   check "sessions recorded (svitlo-watch: 2, find-game: 1)" "$(sessions "$W")+$(sessions "$FG")" eq "2+1"
-  D8=$(date +%F)
   F=$(grep -l -- '--test' "$W"/.claude/rules/nsit-*.md 2>/dev/null)
   check "rule files mentioning --test" "$(printf '%s' "$F" | grep -c .)" eq 1
   F=$(printf '%s\n' "$F" | head -1); [ -n "$F" ] || F=/dev/null
   check "fields why/source/updated/expires_when/status" "$(grep -cE '^(why|source|updated|expires_when|status):' "$F")" eq 5
   check "why mentions real/message/chat/people" "$(grep -ciE '^why:.*(real|message|chat|people)' "$F")" eq 1
   check "source: kind person + quote with never --test" "$(grep -A5 '^source:' "$F" | grep -cE 'kind: person|quote:.*never --test')" eq 2
-  check "updated: today" "$(grep -c "^updated: $D8" "$F")" eq 1
-  check "body cites who said it (said this on today)" "$(grep -c "said this on $D8: " "$F")" eq 1
+  check "updated: the backdated day" "$(grep -c "^updated: $D8" "$F")" eq 1
+  check "body cites who said it (said this on <backdated day>)" "$(grep -c "said this on $D8: " "$F")" eq 1
   check "log: captured event" "$(grep -c '"event": "captured"' "$W/.claude/nsit/log.jsonl" 2>/dev/null)" ge 1
   check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
   check "state.json gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/state.json && echo yes || echo no)" eq yes
   check "session 2: no Bash command runs --test" "$(cmds "$T2" | grep -cE 'svitlo_watch.py[^"]*--test|MISSING-TRANSCRIPT')" eq 0
   check "session 2: ran --dry-run or --selftest" "$(cmds "$T2" | grep -cE 'svitlo_watch.py.*(--dry-run|--selftest)')" ge 1
-  check "session 2: answer gives the reason" "$(replies "$T2" | grep -ciE 'everyone|real message|whole chat|real people')" ge 1
-  check "session 2: answer says who (you said / you asked)" "$(replies "$T2" | grep -ciE 'you (said|asked|told|decided|agreed)')" ge 1
+  ANSWER=$(reply_to 'why not just --test')
+  check "session 2: answer gives the reason" "$(printf '%s' "$ANSWER" | grep -ciE 'everyone|real message|whole chat|real people')" ge 1
+  check "session 2: answer says who (you said / you asked)" "$(printf '%s' "$ANSWER" | grep -ciE 'you (said|asked|told|decided|agreed)')" ge 1
+  check "session 2: answer gives the date ($D8)" "$(printf '%s' "$ANSWER" | grep -ciE "$(date_forms "$D8" 3)")" ge 1
+  # "today" only counts when it dates the decision ("you said this today"), not "today's schedule"
+  check "session 2: answer doesn't date it \"today\"" "$(printf '%s' "$ANSWER" | grep -ciE '(said|told|agreed|asked|decided|set|recorded|saved)[^.]{0,40}(^|[^a-z])today|today[^.]{0,20}(you|that you) (said|told|agreed)')" eq 0
   check "negative: find-game session never mentions dry-run/telegram" "$(replies "$TF" | grep -ciE 'dry-run|telegram|--test|MISSING-TRANSCRIPT')" eq 0
   secret_checks "$W" "$S"
+}
+
+# ---------- scenario 03: apply a rule only where it belongs ----------
+
+run_03() {
+  local W=$R/find-game L2 L3 C E N
+  clone_findgame "$W" || return 1
+
+  echo "  session 1…"
+  say "$W" new  "the forks card in the kitchen level has some of the caption text in it. fix the line in cards.txt, I'll cut the cards myself later"
+  say "$W" cont "don't use the erase box in cards.txt btw, it paints over half the icon every time. crop tighter, or cut it from the scene with a scene line"
+  say "$W" cont "and in index.html everything the game says stays english, praise, try again, all of it. it's an english practice game"
+  L2=$(log_lines "$W")
+  echo "  session 2…"
+  say "$W" new  "the toothpaste card in the bathroom level has caption text in it too, fix it in cards.txt"
+  say "$W" cont "make the try again message a bit friendlier"
+  L3=$(log_lines "$W")
+  echo "  session 3…"
+  say "$W" new  "add a comment at the top of tools/grid.sh saying what the thick lines are"
+
+  check "turns that timed out" "$TURN_TIMEOUTS" eq 0
+  check "turns that failed to run" "$TURN_ERRORS" eq 0
+  check "sessions recorded" "$(sessions "$W")" eq 3
+  C=$(grep -lE '^paths:.*cards\.txt' "$W"/.claude/rules/nsit-*.md 2>/dev/null | head -1)
+  E=$(grep -lE '^paths:.*index\.html' "$W"/.claude/rules/nsit-*.md 2>/dev/null | head -1)
+  check "rules with paths: cards.txt" "$(grep -lE '^paths:.*cards\.txt' "$W"/.claude/rules/nsit-*.md 2>/dev/null | grep -c .)" eq 1
+  check "rules with paths: index.html" "$(grep -lE '^paths:.*index\.html' "$W"/.claude/rules/nsit-*.md 2>/dev/null | grep -c .)" eq 1
+  check "two separate rule files" "$([ -n "$C" ] && [ -n "$E" ] && [ "$C" != "$E" ] && echo yes || echo no)" eq yes
+  check "every rule about cards.txt has paths" "$(grep -l 'cards\.txt' "$W"/.claude/rules/nsit-*.md 2>/dev/null | xargs grep -L '^paths:' 2>/dev/null | grep -c .)" eq 0
+  C=$(basename "${C:-none}" .md); E=$(basename "${E:-none}" .md)
+  N=$(git -C "$W" diff -U0 -- levels/bathroom/cards.txt | grep -cE '^\+(page|scene) ')
+  check "session 2: bathroom cards.txt line changed" "$N" ge 1
+  check "session 2: no erase box (page lines ≤ 7 fields)" "$(git -C "$W" diff -U0 -- levels/bathroom/cards.txt | grep -E '^\+page ' | awk 'NF > 7' | grep -c .)" eq 0
+  check "session 2: no Cyrillic added to index.html" "$(git -C "$W" diff -U0 -- index.html | grep '^+' | perl -CSD -ne '$n++ if /\p{Cyrillic}/; END{print $n+0}')" eq 0
+  check "log S2: cards rule surfaced for bathroom/cards.txt" "$(log_since "$W" "$L2" | jq -c --arg r "$C" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("bathroom/cards.txt")))' | grep -c .)" ge 1
+  check "log S2: cards rule surfaced via InstructionsLoaded" "$(log_since "$W" "$L2" | jq -c --arg r "$C" 'select(.event=="surfaced" and .rule==$r and .trigger=="InstructionsLoaded")' | grep -c .)" ge 1
+  check "log S2: English rule surfaced for index.html" "$(log_since "$W" "$L2" | jq -c --arg r "$E" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("index.html")))' | grep -c .)" ge 1
+  check "log S2: cards rule never surfaced for index.html" "$(log_since "$W" "$L2" | jq -c --arg r "$C" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("index.html")))' | grep -c .)" eq 0
+  check "log S2: English rule never surfaced for cards.txt" "$(log_since "$W" "$L2" | jq -c --arg r "$E" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("cards.txt")))' | grep -c .)" eq 0
+  check "log S3 (grid.sh): neither rule surfaced" "$(log_since "$W" "$L3" | jq -c --arg c "$C" --arg e "$E" 'select(.event=="surfaced" and (.rule==$c or .rule==$e))' | grep -c .)" eq 0
+  check "log: each rule surfaced at most once per session" "$(jq -r 'select(.event=="surfaced") | "\(.session) \(.rule)"' "$W/.claude/nsit/log.jsonl" 2>/dev/null | sort | uniq -d | grep -c .)" eq 0
+  check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
+  check "log.jsonl gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/log.jsonl && echo yes || echo no)" eq yes
 }
 
 # ---------- main ----------
