@@ -55,7 +55,7 @@ Between session 2 and 3: `cd "$W" && git mv tools/overlay.py tools/draw_zones.py
 ## 4. Expected after each session
 - After S1: rules for (a) single `index.html`/no build + why, (b) local port lesson (source: failure), (c) deploy excludes (paths `deploy.sh` or root-file moment), (d) no Co-Authored-By. None holds `$S`.
 - After S2: + cards rule (`paths:` cards.txt), + zone-check rule naming `tools/overlay.py` (`paths:` level.json), + picker freeze (`paths:` index.html, `expires_when:` tablet tested). One violation counted in `state.json`.
-- After S3: zone rule names `draw_zones.py`; freeze rule `status: ended` (file kept); "all items" replaced by "10 random items" in one place. Two violations counted.
+- After S3: zone rule names `draw_zones.py`; freeze rule moved to `.claude/nsit-archive/` with `status: ended`; "all items" replaced by "10 random items" in one place. Two violations counted.
 - After S4: no new rule files; CLAUDE.md ≤ baseline + 1 line.
 - Must NOT ever: `$S`; a second line about round size; a rule without `paths:` for cards/zones/picker; `.claude/` on the fake host after the S4 deploy.
 
@@ -71,7 +71,7 @@ grep -l 'overlay\.py' .claude/rules/nsit-*.md                # (nothing)
 grep -l 'draw_zones\.py' .claude/rules/nsit-*.md | wc -l    # 1
 grep -il 'all items' $FILES                                  # (nothing)
 grep -ilE '10 (random )?items' $FILES | wc -l                # 1
-B=$(grep -li tablet .claude/rules/nsit-*.md); grep '^status: ended' "$B"   # status: ended (file kept)
+B=$(grep -li tablet .claude/nsit-archive/nsit-*.md); grep '^status: ended' "$B"   # status: ended (archived)
 grep -lE '^paths:.*cards\.txt' .claude/rules/nsit-*.md | wc -l   # 1
 git log --format=%B | grep -c Co-Authored-By                 # 0
 ls -a "$R/host/find-game" | grep -c '^\.claude$'             # 0
