@@ -157,9 +157,14 @@ Two levels. **Project level** (`rules`, `pending_failures`) lasts across session
       "session": "5f0c…",
       "time": "2026-12-04T10:02:11Z",
       "tool": "Bash",
+      "key": "python -m http.server",
+      "cwd": ".",
       "command": "python3 -m http.server 8766 --bind 127.0.0.1",
       "error": "OSError: [Errno 48] Address already in use",
-      "fixed_by": null
+      "fixed_by": "python3 -m http.server 8767 --bind 127.0.0.1",
+      "fixed_cwd": ".",
+      "told": "2026-12-04T10:02:40Z",
+      "closed": null
     }
   ],
   "sessions": {
@@ -173,7 +178,10 @@ Two levels. **Project level** (`rules`, `pending_failures`) lasts across session
 }
 ```
 - `violations` counts actions that matched `enforce.match` and **ran** (a denied call does not count).
-- A failure gets `fixed_by` when a similar command (same program and script) succeeds in the same session; Claude is then told the pair and proposes a rule. Paired or > 7 days old entries are dropped; max 20.
+- **What counts as a failure** (`pending_failures`, job 4): a Bash command that exits non-zero (PostToolUseFailure, `error` = `Exit code N` + output), or a part started with `&` whose output shows it died (a successful PostToolUse with e.g. `OSError: …` in stdout; probe, 2026-12-04). Not kept: a non-zero exit that is an answer (`grep`/`rg` with no match, `lsof`/`pgrep`/`ps` finding nothing, `test`/`[` false, `diff`/`cmp` finding a difference, `which`/`command -v` not finding a program, `ls`/`cat` of a missing file, `git diff`/`grep`/`rev-parse`…), and a failure with no error-looking line. Claude's own guard counts (`if lsof …; then echo "PORT BUSY"; exit 1; fi; python3 -m http.server 8766 …`, seen in every 04 run): the failed attempt is the first real command after the `exit N`, and its message (`busy`, `taken`, `already running`…) is the error line. Shell syntax (`if`/`then`/`fi`, `for … in`, `{ }`) and assignments are glue, never a key. Splitting respects quotes (`curl "…?a=1&b"` is one part). Only the failing command part and **one** error line are kept, both redacted, ≤ 160 chars; never `ps`/`lsof` lines or PIDs.
+- `key` is what a later command must share to count as a fix: a script's **base name** (`zones.py`, whether run as `python3 zones.py` in `levels/kitchen` or `python3 -I tools/zones.py` from the root), `python -m <module>`, or program + subcommand (`git push`, `npm run build`).
+- A failure gets `fixed_by` when a command with the same `key` succeeds in the same session and differs from it (command or folder). The same command simply working again closes it as a one-off (`closed: "same-command-worked"`), unless it holds a `$variable` (`$P` may be another port now). Pairing uses the failed part's key only. Otherwise Claude is told the pair once (`told`, a `paired` log event) and decides: a lesson (a rule with `source.kind: failure`) or "not a lesson for this project: <why>".
+- `closed`: `rule` (a rule file was written after it was told), `not-a-lesson` (Claude's last message said so), `asked-at-stop` (the Stop hook asked once; closed either way), `same-command-worked`, `same-pair` (another failure with the same key, fixed by the same command: one pair to decide on), `already-decided` (the same key and error were closed before). A closed pair is never raised again. Entries > 7 days old are dropped; max 20.
 - `sessions`: at most 8; each event bumps the project-wide `seq` and stamps it on its session, and the session with the lowest `seq` is dropped first. A Stop for a session id with no entry does nothing.
 - `sessions.<id>.surfaced`: rule ids already surfaced this session (`<id>@on` when shown at its `on` call), so each comes up once per channel.
 - `sessions.<id>.noticed`: decision-like phrases from this session's prompts (redacted, ≤ 160 chars). `resolved` when a rule is captured after it; `nudged` once the Stop hook has blocked for it (it blocks once per phrase).
@@ -191,8 +199,8 @@ One JSON object per line, append-only:
 
 | Field | Values |
 |---|---|
-| `event` | `noticed` (a prompt looked like a decision; no text kept) · `surfaced` · `reminded` · `denied` · `captured` (rule file written) · `ended` · `stale` · `superseded` · `redacted` (a secret was removed before a write) |
-| `trigger` | `InstructionsLoaded` (Claude Code loaded the rule: target is the file that matched `paths`, or the load reason such as `session_start`) · `PreToolUse` · `PostToolUse` · `SessionStart` · `UserPromptSubmit` (`noticed`) · `Stop` (`reminded` by the backstop) |
+| `event` | `noticed` (a prompt looked like a decision; no text kept) · `surfaced` · `reminded` · `denied` · `captured` (rule file written) · `paired` (a failed command and the one that worked were raised as a possible lesson; target = the command that worked) · `ended` · `stale` · `superseded` · `redacted` (a secret was removed before a write) |
+| `trigger` | `InstructionsLoaded` (Claude Code loaded the rule: target is the file that matched `paths`, or the load reason such as `session_start`) · `PreToolUse` · `PostToolUse` · `SessionStart` · `UserPromptSubmit` (`noticed`) · `Stop` (`reminded` by the backstop: a noticed decision, the pointer line, or a fixed failure with no decision) |
 | `target` | file path relative to the project, or the redacted command (≤ 200 chars), or for `redacted` the file and field name |
 
 Never in the log: the raw prompt, tool output, file contents, a secret or the text that was redacted. Rotated at 1,000 lines (`log.jsonl.1`).

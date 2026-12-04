@@ -1,6 +1,6 @@
 ---
 name: remember
-description: Use when the person states a decision, a constraint, or a preference with a reason ("never push straight to main, CI only runs on PRs", "keep the API v1 routes untouched until the mobile release ships", "no lodash in this repo"), or relays someone else's ("Anna from design said…", "the team lead wants…"), or when a never-say-it-twice hook says it noticed one. Keeps it as a project rule in .claude/rules/nsit-<slug>.md with who said it, when, why and where it applies, so the next session knows.
+description: Use when the person states a decision, a constraint, or a preference with a reason ("never push straight to main, CI only runs on PRs", "keep the API v1 routes untouched until the mobile release ships", "no lodash in this repo"), or relays someone else's ("Anna from design said…", "the team lead wants…"), or when a never-say-it-twice hook says it noticed one, or reports a failed command that then worked (a possible lesson about how the project or machine works). Keeps it as a project rule in .claude/rules/nsit-<slug>.md with who said it, when, why and where it applies, so the next session knows.
 ---
 
 # Remember a decision
@@ -73,6 +73,38 @@ After the closing `---`:
 - When a rule comes up later, cite it the way it reads: "you said this on 2026-12-04, because …" (or "Anna from design said, via you, …"), not "the project rule from 2026-12-04".
 
 The whole file stays under 20 lines.
+
+## A lesson from a failed command
+
+A hook may report a pair: a command failed, then a similar one worked. First decide whether it is a lesson:
+- **Yes** when a later session would hit the same wall: something about this project or machine (a port that is usually taken, a script that must run from the root, a tool that needs a newer runtime, a service that must be started first).
+- **No** for a typo, a wrong flag you guessed, a flaky network, a file you had not created yet. Then say in one line `not a lesson for this project: <why>` and keep nothing. Extra rules make the real ones harder to find.
+
+A lesson is a standing rule in `.claude/rules/` (loaded from the start, so the next session doesn't fail first), with `source.kind: failure`:
+
+```md
+---
+why: The test suite uses syntax the system Node 18 can't parse; the project pins Node 20 in .nvmrc.
+source:
+  kind: failure
+  when: 2026-11-30
+  command: "npm test"
+  error: "SyntaxError: Unexpected token '??='"
+  fixed_by: "nvm use && npm test"
+updated: 2026-11-30
+status: active
+expires_when: "never"
+refs: [".nvmrc"]
+---
+Tests here need the Node version in .nvmrc; run `nvm use` first, the system Node fails to parse them (failed on 2026-11-30: SyntaxError on `??=` under Node 18).
+```
+
+- `source.command`, `source.error` (the one line that mattered, never full output) and optionally `source.fixed_by`, each at most 160 characters, with no secrets: drop tokens, keys and anything after `--api-key`, `--token`, `password=`.
+- No `source.quote` or `source.who`: the command is the source.
+- The body says **what to check or do first**, not only the value that happened to work: "check whether the port is free and pick a free one", not "use 8080". The value that worked can follow as an example.
+- It ends with `(failed on <source.when>: <reason>)`.
+- Add `on` only if one call is where it bites, matching that call: `"Bash(*npm test*)"`.
+- A rule for the same command already exists (the hook names it) → update that file.
 
 ## Never
 

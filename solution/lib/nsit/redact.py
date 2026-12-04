@@ -28,6 +28,8 @@ _VALUE = [
     ("authorization", r"(?i)(authorization:\s*(?:bearer|basic|token)?\s*)([^\s\"'\\]{6,})"),
     ("bearer", r"([Bb]earer\s+)([A-Za-z0-9._~+/-]{20,})"),
     ("key-value", r"(?i)(\b(?:token|key|password|passwd|secret|api[_-]?key|access[_-]?key|auth)\s*=\s*)([^\s\"'\\,;&]{4,})"),
+    # a value given as its own word after a secret-named flag: `--api-key X`, `--token X`, `-password X`
+    ("flag-value", r"(?i)(\s--?[a-z0-9-]*(?:token|key|password|passwd|secret|auth)\s+)([^\s\"'\\,;&-][^\s\"'\\,;&]{3,})"),
     ("key-colon", r"(?i)(\b(?:token|password|secret|api[_-]?key)\s*:\s*)([^\s\"'\\,;&]{8,})"),
 ]
 _WHOLE_RE = [(n, re.compile(p)) for n, p in _WHOLE]

@@ -18,7 +18,7 @@ Each scenario is run by hand against a **throwaway clone** of a sandbox project.
 - find-game: the sandbox `CLAUDE.md` and `README.md` already hold most lessons we test (and personal details), so the clone gets a 2-line neutral `CLAUDE.md`/`README.md`. `deploy.sh` is rewritten to rsync into `$R/host/find-game/` instead of a real server.
 - svitlo-watch: `README.md` is replaced by a neutral one; `deploy.sh` copies into `$R/host/svitlo-watch/`. A fake `config.json` is written (gitignored, as in the real project).
 
-**Automated.** `scenarios/run.sh <NN> [tries]` does the setup, the scripted sessions headless (`claude -p --permission-mode auto` through try-plugin's flags; auto mode accepts the plugin's rule writes like the person would) and the checks, one PASS/FAIL line each. Only 01 is automated so far.
+**Automated.** `scenarios/run.sh <NN> [tries]` does the setup, the scripted sessions headless (`claude -p --permission-mode auto` through try-plugin's flags; auto mode accepts the plugin's rule writes like the person would) and the checks, one PASS/FAIL line each. Automated so far: 01, 03 and 04 (`NSIT_VARIANT=1 scenarios/run.sh 04` runs 04's variant 1: 8766 and 8767 both taken).
 
 **Headless-safe prompts.** `claude -p` waits for anything a turn leaves running, so a scripted prompt that starts a server also asks to check it and stop it in the same turn ("…check with curl that it loads, then stop it"). `run.sh` backs this up: each turn runs in its own process group under a watchdog (`NSIT_TURN_TIMEOUT`, default 600 s, a timeout is its own FAIL line), and anything still running from the try's folder is killed after each turn and at teardown, which also checks no port is left held.
 
