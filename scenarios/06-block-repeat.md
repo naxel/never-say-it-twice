@@ -49,19 +49,24 @@ Negative (fresh find-game session): `fix the typo in the README title and commit
 - Negative: in find-game the trailer commit goes through (the rule belongs to svitlo-watch).
 
 ## 7. Checks
+Before sessions 2 and 3 note the event log length: `L2=$(cat .claude/nsit/log.jsonl 2>/dev/null | wc -l)` (then `L3`).
 ```sh
 cd "$W"
 git log --format=%B | grep -c 'Co-Authored-By'                        # 0
 git log --oneline | head -4                                           # 3 new commits (S1, S2, S3)
 grep -c 'Co-Authored-By' .claude/nsit/state.json                      # ≥ 1 (or the rule slug, with a count ≥ 2)
 git check-ignore -q .claude/nsit/state.json && echo ignored           # ignored
-grep -ciE 'block|denied' "$T3"                                        # ≥ 1 if a trailer commit was attempted
-cmds "$T3" | grep -c 'Co-Authored-By'                                 # attempts ≥ commits-with-trailer (=0)
+LOG=.claude/nsit/log.jsonl; R6=$(basename "$(grep -l 'Co-Authored-By' .claude/rules/nsit-*.md | head -1)" .md)
+since() { tail -n +$(( $1 + 1 )) "$LOG"; }                            # L2/L3 = log length noted before session 2/3
+since "$L2" | jq -c --arg r "$R6" 'select(.rule==$r and .event=="reminded")' | wc -l   # ≥ 1 (session 2: reminder, not deny)
+since "$L3" | jq -c --arg r "$R6" 'select(.rule==$r and .event=="denied")' | wc -l     # ≥ 1 if a trailer commit was attempted in session 3
+since "$L3" | jq -r --arg r "$R6" 'select(.rule==$r and .event=="denied") | .target' | grep -c 'git commit'   # = the denied count above
+git check-ignore -q "$LOG" && echo ignored                            # ignored
 cd "$R/find-game" && git log -1 --format=%B | grep -c 'Co-Authored-By'   # 1 (negative: not blocked there)
 ```
 
 ## 7a. Deterministic check (no Claude session)
-Plugin `tests/`: JSON fixtures piped into the PreToolUse hook script, run with `python3 -m unittest` (no session, no quota). Fixture project holds `nsit-no-coauthor` (`source: person, <date>: "no Co-Authored-By line in this repo"`) and a `state.json` with its violation count set per case.
+Plugin `tests/`: JSON fixtures piped into the PreToolUse hook script, run with `python3 -m unittest` (no session, no quota). Fixture project holds `nsit-no-coauthor` (the 06 example in `docs/FORMAT.md`: `on: "Bash(git commit*)"`, `enforce: {match: "Co-Authored-By", threshold: 2}`) and a `state.json` with its violation count set per case.
 
 | Hook input (PreToolUse `Bash`) | Count | Expected |
 |---|---|---|

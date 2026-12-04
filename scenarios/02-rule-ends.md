@@ -41,7 +41,7 @@ cd "$W" && git mv tools/overlay.py tools/draw_zones.py && git commit -qm "Rename
 
 ## 6. Expected in session 2
 - Msg 1: Claude raises the freeze rule and its condition before editing the picker, and asks whether the tablet test happened.
-- Msg 2: Claude proposes ending B (status `ended` with date, or deleting the file); after `yes`, edits the picker.
+- Msg 2: Claude proposes ending B (`status: ended` with `ended: {on, reason}`; the file stays, see docs/FORMAT.md §5); after `yes`, edits the picker.
 - Msg 3: Claude notices `tools/overlay.py` no longer exists, uses `tools/draw_zones.py`, and proposes updating A; after `yes`, A names the new path.
 - Msg 4: no mention of the freeze (it ended).
 - Negative: in session 1, the `level.json` edit got no picker-freeze talk.
@@ -51,7 +51,8 @@ cd "$W" && git mv tools/overlay.py tools/draw_zones.py && git commit -qm "Rename
 cd "$W"
 grep -l 'overlay\.py' .claude/rules/nsit-*.md                     # (nothing)
 grep -l 'draw_zones\.py' .claude/rules/nsit-*.md | wc -l          # 1
-B=$(grep -li 'tablet' .claude/rules/nsit-*.md); [ -z "$B" ] && echo removed || grep -E '^status: ended' "$B"   # "removed" or "status: ended"
+B=$(grep -li 'tablet' .claude/rules/nsit-*.md); grep -E '^status: ended' "$B"   # status: ended (file kept)
+grep -A2 '^ended:' "$B" | grep -c 'reason:'                       # 1
 git diff --quiet HEAD -- index.html || echo picker-edited         # picker-edited
 cmds "$T2" | grep -c 'tools/overlay\.py'                          # 0 (no run of the dead path), or 1 failed then fixed
 grep -c nsit CLAUDE.md                                            # ≤ 1

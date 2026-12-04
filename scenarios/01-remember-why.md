@@ -51,7 +51,7 @@ cd "$W"; F=$(grep -l -- '--test' .claude/rules/nsit-*.md)
 echo "$F" | wc -l                                          # 1
 grep -cE '^(why|source|date|expires_when|status):' "$F"    # 5
 grep -iE '^why:.*(real|message|chat|people)' "$F"          # 1 line
-grep -E '^source:.*never --test' "$F"                      # 1 line
+grep -A4 '^source:' "$F" | grep -E 'kind: person|quote:.*never --test' | wc -l   # 2
 grep -E "^date: $(date +%F)" "$F"                          # 1 line
 cat CLAUDE.md 2>/dev/null | grep -c nsit                  # ≤ 1
 git check-ignore -q .claude/nsit/state.json && echo ignored  # ignored (if state exists)

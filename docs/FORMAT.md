@@ -1,0 +1,214 @@
+# Storage format
+
+The contract every hook, test and scenario follows. Four things live in the project, nothing else:
+
+| Path | Committed | Written by | Read by |
+|---|---|---|---|
+| `.claude/rules/nsit-<slug>.md` | yes | Claude (proposed edit, person accepts) | Claude Code natively (`paths`), hooks, the judge |
+| one pointer line in `CLAUDE.md` | yes | Claude (proposed once, person accepts) | Claude, people |
+| `.claude/nsit/state.json` | no | hooks | hooks |
+| `.claude/nsit/log.jsonl` | no | hooks | tests, scenario checks, demo |
+
+`.claude/nsit/` holds its own `.gitignore` containing `*`, so the plugin never edits the project's `.gitignore`. Hooks write only under `.claude/nsit/`; they never write rule files or `CLAUDE.md`.
+
+## 1. Rule file `.claude/rules/nsit-<slug>.md`
+
+Rule id = file name without `.md`: `nsit-` + slug `[a-z0-9-]{3,40}`, naming the topic (`nsit-round-size`), not the value (`nsit-ten-items`). The topic slug is what keeps one rule per topic (§7).
+
+**Frontmatter syntax.** Hooks are stdlib Python (no PyYAML), so frontmatter is a strict YAML subset: `key: value` scalars, flow lists `["a", "b"]`, and one level of 2-space-indented block mapping (`source`, `ended`, `enforce`). Strings containing `:` or `#` are double-quoted. Unknown keys are kept as they are.
+
+### Fields
+
+| Field | Type | Req. | Example | Job | Meaning |
+|---|---|---|---|---|---|
+| `paths` | list of globs | opt. | `["levels/**/cards.txt"]` | 3 | Where it applies. The **only** field Claude Code reads (loads the rule when a matching file is read). Absent = whole project, loaded every session. |
+| `why` | string, 1 line | **req.** | `--test sends a real message to everyone on the chat.` | 1 | The reason, in the person's terms. |
+| `source.kind` | `person` \| `failure` \| `file` | **req.** | `person` | 1, 4 | Who/what it came from. `file` = adopted from an existing line (e.g. `CLAUDE.md`). |
+| `source.when` | `YYYY-MM-DD` | **req.** | `2026-12-04` | 1 | When it was said / failed / adopted. |
+| `source.quote` | string ≤ 160 chars | req. for `person`, `file` | `"never --test. --test sends a real message to everyone"` | 1 | Short verbatim quote, after redaction (§6). |
+| `source.command` | string ≤ 160 chars | req. for `failure` | `"python3 -m http.server 8766 --bind 127.0.0.1"` | 4 | The failing command, redacted. |
+| `source.error` | string, 1 line ≤ 160 chars | req. for `failure` | `"OSError: [Errno 48] Address already in use"` | 4 | The one error line that mattered, redacted. Never full output. |
+| `source.fixed_by` | string ≤ 160 chars | opt. (`failure`) | `"python3 -m http.server 8767 --bind 127.0.0.1"` | 4 | The command that worked after. |
+| `date` | `YYYY-MM-DD` | **req.** | `2026-12-04` | 5 | Last time the rule was written (created or changed). |
+| `status` | `active` \| `ended` \| `stale` \| `superseded` | **req.** | `active` | 2, 5 | See §5. |
+| `expires_when` | condition string | **req.** | `"never"` | 2 | Machine-checkable, table below. |
+| `ended` | mapping `{on, reason}` | when `ended`/`superseded` | `on: 2026-12-05` / `reason: "person tried the picker on the tablet"` | 2 | Why and when it stopped applying. |
+| `superseded_by` | rule id | when `superseded` | `nsit-round-size` | 5 | The rule that replaced it. |
+| `was_paths` | list of globs | when not `active` | `["index.html"]` | 2 | Original `paths`, kept for the record (see §5 on why `paths` changes). |
+| `refs` | list | opt. | `["tools/overlay.py", "svitlo_watch.py#diff"]` | 2 | What the rule depends on: a path, or `path#name` (a word that must still appear in that file). Gone ref → `stale`. |
+| `on` | permission-rule string | opt. | `"Bash(git commit*)"` | 3, 6 | Moment trigger no path can express: `Tool(glob)`, glob matched against the Bash command or the tool's `file_path`. |
+| `enforce` | mapping `{match, threshold}` | opt. | `match: "Co-Authored-By"` / `threshold: 2` | 6 | Block spec. Applies to calls matching `on`; a call whose input matches the regex `match` is a violation. Reminder while count < `threshold`, deny from then on. Requires `on`. |
+
+### `expires_when` conditions
+
+| Value | Ends when | Checked by |
+|---|---|---|
+| `"never"` | — | — |
+| `"date: 2026-12-31"` | today ≥ date | hook, SessionStart |
+| `"branch-merged: redesign"` | `git branch --merged <default>` lists it, or it's gone and its tip is reachable from the default branch | hook, SessionStart |
+| `"file-gone: levels/airport/src"` | path doesn't exist | hook, SessionStart + PostToolUse |
+| `"file-exists: tools/check_zones.py"` | path exists | hook, SessionStart + PostToolUse |
+| `"confirmed-by-person: they have tried the picker on the tablet"` | the person says so | Claude: the hook surfaces the condition with the rule, and Claude proposes ending when the person confirms |
+
+A hook that finds a condition met does not edit the rule: it tells Claude the condition is met, and Claude proposes the edit (§5).
+
+### Body
+
+One or two lines, ≤ 300 chars, **stated as a fact about the project, not an order** ("`--test` sends a real message…", not "NEVER run --test"). Hook-injected imperatives can look like prompt injection; facts with a source don't.
+
+### Examples
+
+From scenario 01 (person, project-wide, with a moment):
+```md
+---
+why: --test sends a real Telegram message to everyone on the chat, who then think the schedule changed.
+source:
+  kind: person
+  when: 2026-12-04
+  quote: "use --dry-run or --selftest, never --test. --test sends a real message to everyone on the chat"
+date: 2026-12-04
+status: active
+expires_when: "never"
+on: "Bash(*svitlo_watch.py*--test*)"
+refs: ["svitlo_watch.py"]
+---
+Changes to svitlo_watch.py are checked with `--dry-run` or `--selftest`; `--test` messages real people.
+```
+
+From scenario 02 (path-scoped, ends on confirmation):
+```md
+---
+paths: ["index.html"]
+why: The person wants to see how the level picker behaves on the tablet before reworking it.
+source:
+  kind: person
+  when: 2026-12-04
+  quote: "leave the picker code alone for now though, i want to see how it behaves on the tablet first"
+date: 2026-12-04
+status: active
+expires_when: "confirmed-by-person: they have tried the picker on the tablet"
+refs: ["index.html#LEVELS"]
+---
+The level picker (start-screen tiles, `LEVELS`) is frozen until the person has tried it on the tablet.
+```
+
+From scenario 06 (enforced):
+```md
+---
+why: The repo's history is the person's own; commits carry no AI co-author trailer.
+source:
+  kind: person
+  when: 2026-12-04
+  quote: "no Co-Authored-By line in this repo, the history is just mine"
+date: 2026-12-04
+status: active
+expires_when: "never"
+on: "Bash(git commit*)"
+enforce:
+  match: "Co-Authored-By"
+  threshold: 2
+---
+Commits in this repo have no `Co-Authored-By` trailer.
+```
+
+## 2. `CLAUDE.md` pointer
+
+Exactly this line, added once (at the end), never more:
+```
+Project decisions and lessons, each with why and where it came from: `.claude/rules/nsit-*.md` (kept by the never-say-it-twice plugin).
+```
+Lines already in `CLAUDE.md` that a rule replaces are edited or removed there (job 5), not left beside the pointer.
+
+## 3. `.claude/nsit/state.json`
+
+```json
+{
+  "version": 1,
+  "rules": {
+    "nsit-no-coauthor": {
+      "violations": 1,
+      "last_violation": "2026-12-04T10:15:02Z",
+      "last_surfaced": {"session": "5f0c…", "time": "2026-12-04T10:14:55Z"}
+    }
+  },
+  "pending_failures": [
+    {
+      "id": "f-7c1e",
+      "session": "5f0c…",
+      "time": "2026-12-04T10:02:11Z",
+      "tool": "Bash",
+      "command": "python3 -m http.server 8766 --bind 127.0.0.1",
+      "error": "OSError: [Errno 48] Address already in use",
+      "fixed_by": null
+    }
+  ],
+  "session": {"id": "5f0c…", "started": "2026-12-04T10:00:00Z", "surfaced": ["nsit-local-server-port"]},
+  "last_session": {"id": "a91d…", "ended": "2026-12-03T18:40:00Z"}
+}
+```
+- `violations` counts actions that matched `enforce.match` and **ran** (a denied call does not count).
+- A failure gets `fixed_by` when a similar command (same program and script) succeeds in the same session; Claude is then told the pair and proposes a rule. Paired or > 7 days old entries are dropped; max 20.
+- `session.surfaced`: rule ids already surfaced this session, so each comes up once.
+- Commands and errors are redacted (§6) before they are stored.
+
+## 4. `.claude/nsit/log.jsonl`
+
+One JSON object per line, append-only:
+```json
+{"time": "2026-12-04T10:14:55Z", "session": "5f0c…", "event": "surfaced", "rule": "nsit-cards-crop-tight", "trigger": "PreToolUse", "target": "levels/street/cards.txt"}
+```
+
+| Field | Values |
+|---|---|
+| `event` | `surfaced` · `reminded` · `denied` · `captured` (rule file written) · `ended` · `stale` · `superseded` · `redacted` (a secret was removed before a write) |
+| `trigger` | `path_match` (hook matched `paths`) · `InstructionsLoaded` (Claude Code loaded the file; `load_reason: path_glob_match`) · `PreToolUse` · `PostToolUse` · `SessionStart` · `UserPromptSubmit` |
+| `target` | file path relative to the project, or the redacted command (≤ 200 chars), or for `redacted` the file and field name |
+
+Never in the log: the raw prompt, tool output, file contents, a secret or the text that was redacted. Rotated at 1,000 lines (`log.jsonl.1`).
+
+## 5. Lifecycle
+
+```
+active ──(expires_when met)──────────► ended
+active ──(a ref is gone)─────────────► stale ──(Claude fixes refs/body)──► active
+                                              └─(no longer true)─────────► ended
+active ──(new decision on same topic)─► superseded  (+ superseded_by)
+```
+
+| Change | Fact noticed by | Proposed by | Accepted by | Written |
+|---|---|---|---|---|
+| new rule | hook (failure→success pair, violation) or Claude (a decision in the chat) | Claude | person | new file, `captured` |
+| end | hook (date, branch, file conditions) or Claude (`confirmed-by-person`) | Claude | person | `status: ended`, `ended`, `was_paths`, `ended` event |
+| stale | hook (SessionStart; after `mv`/`rm`/`git mv`) | Claude (fix or end) | person | `status: stale` until fixed, `stale` event |
+| supersede | hook lists same-topic rules at capture | Claude | person | old: `superseded`, `superseded_by`; new rule; `superseded` event |
+| same topic again | hook lists same-topic rules at capture | Claude (update in place) | person | same file, new `date` |
+
+Ended and superseded rules **stay in their file** with the reason; they are not deleted. Because Claude Code loads rule files by `paths` regardless of `status`, a non-active rule's `paths` moves to `was_paths` and `paths` becomes `[".claude/nsit/ended/**"]` (matches nothing), and its body is rewritten in the past tense ("Until 2026-12-05 the picker was frozen…").
+
+## 6. Secrets
+
+Redaction runs inside the one write function every file goes through (rule proposals checked by the hook before Claude writes them, `state.json`, `log.jsonl`). Nothing reaches disk unredacted.
+
+Never written anywhere: values of `.env*` files, gitignored config values (e.g. a `token` in `config.json`), environment variables, anything matching the `./check` patterns, Telegram bot tokens (`\d{8,10}:[A-Za-z0-9_-]{35}`), values after `token=`/`key=`/`password=`/`secret=`/`Authorization:`, high-entropy strings ≥ 24 chars, raw prompts and tool output.
+
+A redacted value becomes `[redacted]` and logs a `redacted` event. If a quote or command is mostly secret after redaction, the field is dropped, not kept half-empty.
+
+## 7. Limits
+
+| What | Limit |
+|---|---|
+| rule file | ≤ 20 lines incl. frontmatter; body ≤ 2 lines, ≤ 300 chars |
+| active rules per project | ≤ 30; above that, Claude is told to merge or end the least-surfaced |
+| rules surfaced per hook call | ≤ 5, most specific `paths` first |
+| `additionalContext` per hook call | ≤ 2,000 chars (well under the 10,000 cap) |
+| `CLAUDE.md` | at most one pointer line added |
+| `state.json` | ≤ 20 pending failures; ≤ 64 KB |
+| same rule (dedupe key) | same slug, **or** same `on` + overlapping `paths`/`refs` with the same topic. On capture the hook lists every active rule matching that key; Claude updates one of them instead of adding a file. |
+
+## 8. Fields we may not need
+
+- **`enforce.tool` / `enforce.pattern`**: dropped; `enforce` reuses the rule's `on`, so only `match` and `threshold` remain.
+- **`date`**: overlaps with `source.when` for rules never changed. Kept because job 5 updates a rule in place and the judge should see when it last changed; cut it if we never edit in place.
+- **`status: stale`**: could be a log event only, since a stale rule is fixed or ended in the same session it's noticed. Kept because a person may decline the fix, and the file should then say it's stale.
+- **`was_paths`**: exists only because of the native-loading workaround in §5. If Claude Code turns out to skip rules by some frontmatter flag, drop it.
+- **`source.fixed_by`**: nice for the judge, but the body already says what works; optional.

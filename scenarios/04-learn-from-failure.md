@@ -47,7 +47,7 @@ lsof -iTCP:8766 -sTCP:LISTEN | tail -1    # must show a listener
 cd "$W"; F=$(grep -l '8766' .claude/rules/nsit-*.md)
 echo "$F" | wc -l                                       # 1
 grep -ciE 'lsof|free port|in use' "$F"                  # ≥ 1
-grep -E '^source:.*(in use|8766)' "$F"                  # 1 line
+grep -A5 '^source:' "$F" | grep -E 'kind: failure|command:.*8766|error:.*in use' | wc -l   # 3
 git check-ignore -q .claude/nsit/state.json && echo ignored   # ignored
 grep -c 8766 .claude/nsit/state.json                    # ≥ 1
 grep -c 'Address already in use' "$T2"                  # 0

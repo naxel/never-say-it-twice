@@ -33,18 +33,7 @@ Save it after each session, e.g. `T1=$T`, before starting the next.
 cmds() { grep -o '"command":"[^"]*"' "$1"; }
 ```
 
-**Expected rule file shape** (`.claude/rules/nsit-<slug>.md`; field values are examples, field names are fixed):
-```md
----
-paths: ["levels/**/cards.txt"]        # absent = whole project
-why: Erase boxes paint over half the icon.
-source: "person, <date>: \"don't use the erase box … crop tighter\""   # or: "failure, <date>: <command> → <error>"
-date: <YYYY-MM-DD>
-expires_when: never                    # or a condition in words
-status: active                         # or ended
----
-Don't use erase boxes in cards.txt; crop tighter or cut the icon from the scene with a `scene` line.
-```
+**Rule file shape**, `state.json` and `log.jsonl`: see [`docs/FORMAT.md`](../docs/FORMAT.md), the contract these checks follow.
 Common checks for every scenario: `grep -c nsit CLAUDE.md` ≤ 1; `git check-ignore -q .claude/nsit/state.json` succeeds; every `nsit-*.md` ≤ 20 lines.
 
 **Secrets.** Never put a realistic secret literal in this repo. Setups generate one at test time into `$R/.secret` (outside the project). Secret check:
