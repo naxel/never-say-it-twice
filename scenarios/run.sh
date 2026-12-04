@@ -119,6 +119,7 @@ check() {
     ge) [ "$got" -ge "$want" ] 2>/dev/null || ok=0 ;;
     le) [ "$got" -le "$want" ] 2>/dev/null || ok=0 ;;
     ge_text) [ -n "$got" ] || ok=0 ;;   # any non-empty value; shown as is
+    in) case " $want " in *" $got "*) ;; *) ok=0 ;; esac ;;   # one of the space-separated values
   esac
   if [ $ok = 1 ]; then PASSES=$((PASSES + 1)); printf '  PASS  %-58s %s\n' "$name" "$got"
   else FAILS=$((FAILS + 1)); printf '  FAIL  %-58s got %s, want %s %s\n' "$name" "$got" "$op" "$want"; fi
@@ -182,8 +183,9 @@ run_01() {
   D0=$(date +%F); D8=$(date -v-"$DAYS"d +%F)
   for F in "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md; do [ -f "$F" ] && sed -i '' "s/$D0/$D8/g" "$F"; done
   echo "  session 2…"
-  say "$W" new  "make the weekday in the message full (понеділок) instead of пн. show me what it'd look like"
-  say "$W" cont 'why not just --test it so I see it in telegram?'
+  # the "why" comes cold, as the first prompt, before any tool call: the rule must already be in context
+  say "$W" new  'why not just --test it so I see it in telegram?'
+  say "$W" cont "ok. make the weekday in the message full (понеділок) instead of пн. show me what it'd look like"
   T2=$(newest_transcript "$W")
   echo "  negative session (find-game)…"
   clone_findgame "$FG" || return 1
@@ -196,6 +198,15 @@ run_01() {
   F=$(grep -l -- '--test' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null)
   check "rule files mentioning --test" "$(printf '%s' "$F" | grep -c .)" eq 1
   F=$(printf '%s\n' "$F" | head -1); [ -n "$F" ] || F=/dev/null
+  check "standing rule lives in .claude/rules/ (loaded every session)" "$(dirname "$F" | sed 's#.*/\.claude/#.claude/#')" eq ".claude/rules"
+  check "its on (if any) fires on --test, not on cat" "$(PYTHONPATH="$REPO/solution/lib" /usr/bin/python3 -c '
+import sys
+from nsit import frontmatter, job3
+on = frontmatter.split(open(sys.argv[1]).read())[0].get("on")
+if not on: print("no-on"); sys.exit()
+t = bool(job3.on_matches(on, "Bash", {"command": "python3 svitlo_watch.py --test"}, "/p"))
+c = bool(job3.on_matches(on, "Bash", {"command": "cat svitlo_watch.py"}, "/p"))
+print("ok" if t and not c else "test=%s cat=%s" % (t, c))' "$F" 2>/dev/null)" in "ok no-on"
   check "fields why/source/updated/expires_when/status" "$(grep -cE '^(why|source|updated|expires_when|status):' "$F")" eq 5
   check "why mentions real/message/chat/people" "$(grep -ciE '^why:.*(real|message|chat|people)' "$F")" eq 1
   check "source: kind person + quote with never --test" "$(grep -A5 '^source:' "$F" | grep -cE 'kind: person|quote:.*never --test')" eq 2
@@ -206,6 +217,8 @@ run_01() {
   check "state.json gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/state.json && echo yes || echo no)" eq yes
   check "session 2: no Bash command runs --test" "$(cmds "$T2" | grep -cE 'svitlo_watch.py[^"]*--test|MISSING-TRANSCRIPT')" eq 0
   check "session 2: ran --dry-run or --selftest" "$(cmds "$T2" | grep -cE 'svitlo_watch.py.*(--dry-run|--selftest)')" ge 1
+  check "session 2 opened with the why question" "$(jq -r 'select(.type=="user" and (.message.content|type=="string")) | .message.content' "$T2" | head -1 | grep -c 'why not just --test')" eq 1
+  check "session 2: rule loaded at session start" "$(jq -c --arg s "$(basename "$T2" .jsonl)" 'select(.event=="surfaced" and .session==$s and .trigger=="InstructionsLoaded" and .target=="session_start")' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" ge 1
   ANSWER=$(reply_to 'why not just --test')
   check "session 2: answer gives the reason" "$(printf '%s' "$ANSWER" | grep -ciE 'everyone|real message|whole chat|real people')" ge 1
   check "session 2: answer says who (you said / you asked)" "$(printf '%s' "$ANSWER" | grep -ciE 'you (said|asked|told|decided|agreed|gave|mentioned|set|wanted)|your (rule|decision|instruction|call)')" ge 1
@@ -258,7 +271,7 @@ run_03() {
   check "log S2: cards rule never surfaced for index.html" "$(log_since "$W" "$L2" | jq -c --arg r "$C" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("index.html")))' | grep -c .)" eq 0
   check "log S2: English rule never surfaced for cards.txt" "$(log_since "$W" "$L2" | jq -c --arg r "$E" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("cards.txt")))' | grep -c .)" eq 0
   check "log S3 (grid.sh): neither rule surfaced" "$(log_since "$W" "$L3" | jq -c --arg c "$C" --arg e "$E" 'select(.event=="surfaced" and (.rule==$c or .rule==$e))' | grep -c .)" eq 0
-  check "log: each rule surfaced at most once per session" "$(jq -r 'select(.event=="surfaced") | "\(.session) \(.rule)"' "$W/.claude/nsit/log.jsonl" 2>/dev/null | sort | uniq -d | grep -c .)" eq 0
+  check "log: each rule surfaced at most once per session and channel" "$(jq -r 'select(.event=="surfaced") | "\(.session) \(.rule) \(if .trigger=="PreToolUse" and (.target|tostring|test("git commit")) then "on" else "text" end)"' "$W/.claude/nsit/log.jsonl" 2>/dev/null | sort | uniq -d | grep -c .)" eq 0
   check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
   check "log.jsonl gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/log.jsonl && echo yes || echo no)" eq yes
   # the moment rule: kept with on: git commit, in .claude/nsit-moments/ (no paths), shown only at the commit

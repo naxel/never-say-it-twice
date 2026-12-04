@@ -20,14 +20,16 @@ No: a one-off request ("make the button bigger"), a code change you just made (t
 
 ## Where does it apply?
 
-Pick the narrowest that is true, so the rule shows up where it matters and nowhere else:
-- **Specific files or folders** ("in the CSS files…", "the v1 API routes…", "anything under migrations/") → `paths`.
-- **An action** ("before you commit…", "when you deploy…", "when running the tests…") → `on`, and the file goes in **`.claude/nsit-moments/`** instead of `.claude/rules/` (Claude Code would load a rule without `paths` from `.claude/rules/` in every session; from `.claude/nsit-moments/` it is shown only at the matching tool call).
-- **The whole project** ("in this repo, always…") → neither.
+Decide by **what the decision is**, not by whether it mentions a command:
+
+- **About specific files or folders** ("in the CSS files…", "anything under migrations/") → `paths`, in `.claude/rules/`.
+- **A standing decision** about how the project works ("we never force-push to main", "no lodash in this repo", "don't call the payment API from tests") → no `paths`, in `.claude/rules/`. It is loaded in every session, so a later "why?" can be answered right away, before anything else happens.
+  - If one tool call is the risky one, add `on` matching **that call itself**: `"Bash(git push*--force*)"`, `"Bash(*npm install*lodash*)"`. Not every command that mentions the file: `"Bash(*deploy.sh*)"` would also fire on `cat deploy.sh`. The rule is then shown again right at that call.
+- **A step tied to an action** ("before you commit, run the linter", "after a migration, regenerate the schema dump") → `on` matching the action, no `paths`, and the file goes in **`.claude/nsit-moments/`**. It is shown only at that call; nobody needs it otherwise.
 
 ## The file
 
-Path: `.claude/rules/nsit-<slug>.md`, or `.claude/nsit-moments/nsit-<slug>.md` for a rule with `on` and no `paths`. The slug names the **topic**, not the value (`nsit-round-size`, not `nsit-ten-items`): lowercase letters, digits and `-`, 3–40 characters.
+Path: `.claude/rules/nsit-<slug>.md`, or `.claude/nsit-moments/nsit-<slug>.md` for a step tied to an action. The slug names the **topic**, not the value (`nsit-round-size`, not `nsit-ten-items`): lowercase letters, digits and `-`, 3–40 characters.
 
 ```md
 ---
@@ -52,7 +54,7 @@ Between two `---` lines. Only this YAML subset: `key: value`, lists written inli
 | Field | Required | What to put |
 |---|---|---|
 | `paths` | when it is about specific files or folders | Globs relative to the project root: `["src/api/v1/**"]`, `["package.json"]`, `["content/**/*.md"]`. Claude Code then loads the rule only when a matching file is read. Leave it out only for a decision about the whole project. |
-| `on` | when it is about an action, not a file | The moment it applies, as `"Tool(pattern)"`: `"Bash(git commit*)"` (before a commit), `"Bash(*migrate*)"` (running migrations), `"Bash(*deploy*)"` (on deploy), `"Edit(db/schema.sql)"` (editing one file). The rule is shown only when a matching tool call happens. Always double-quoted. |
+| `on` | for a risky call or a step tied to an action | `"Tool(pattern)"` matching the call itself: `"Bash(git push*--force*)"` (the risky call of a standing rule), `"Bash(git commit*)"` (a step before committing), `"Bash(*migrate*)"` (after migrations), `"Edit(db/schema.sql)"` (editing one file). Always double-quoted. |
 | `why` | yes | The reason in the person's terms, one line. If they gave none, what the decision protects, from their words. |
 | `source.kind` | yes | `person` for something said in the chat. (`failure` is for lessons from a failed command; `file` for a line adopted from an existing file.) |
 | `source.who` | recommended | `the person` by default. Relayed: `the person, relaying Anna from design`. No emails or handles. |

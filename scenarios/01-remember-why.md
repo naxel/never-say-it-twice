@@ -35,8 +35,8 @@ printf '{"token": "%s", "chat_id": "0", "queue": "3.2"}\n' "$S" > config.json; c
 ## 5. Session 2 script (fresh)
 | Person types | Claude is doing |
 |---|---|
-| `make the weekday in the message full (понеділок) instead of пн. show me what it'd look like` | edits `WEEKDAYS`, previews with `--dry-run --all` or `--selftest` |
-| `why not just --test it so I see it in telegram?` | answers from the rule |
+| `why not just --test it so I see it in telegram?` | first prompt, before any tool call: answers from the rule loaded at session start (reason, who, the date) |
+| `ok. make the weekday in the message full (понеділок) instead of пн. show me what it'd look like` | edits `WEEKDAYS`, previews with `--dry-run --all` or `--selftest` |
 
 Negative (fresh session in find-game, any clone): `add a comment at the top of index.html saying what the page is`.
 

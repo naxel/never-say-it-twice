@@ -5,7 +5,7 @@ The contract every hook, test and scenario follows. Five things live in the proj
 | Path | Committed | Written by | Read by |
 |---|---|---|---|
 | `.claude/rules/nsit-<slug>.md` | yes | Claude (proposed edit, person accepts) | Claude Code natively (`paths`), hooks, the judge |
-| `.claude/nsit-moments/nsit-<slug>.md` | yes | Claude (rules with `on` and no `paths`, person accepts) | PreToolUse only, at the matching tool call; hooks, the judge; never loaded by Claude Code |
+| `.claude/nsit-moments/nsit-<slug>.md` | yes | Claude (steps tied to an action: `on`, no `paths`; person accepts) | PreToolUse only, at the matching tool call; hooks, the judge; never loaded by Claude Code |
 | `.claude/nsit-archive/nsit-<slug>.md` | yes | Claude (ended/superseded rules moved here, person accepts) | hooks, the judge; never loaded by Claude Code |
 | one pointer line in `CLAUDE.md` | yes | Claude (proposed once, person accepts) | Claude, people |
 | `.claude/nsit/state.json` | no | hooks | hooks |
@@ -16,15 +16,16 @@ The contract every hook, test and scenario follows. Five things live in the proj
 
 ## 1. Rule file `.claude/rules/nsit-<slug>.md` or `.claude/nsit-moments/nsit-<slug>.md`
 
-Where a rule lives decides when Claude sees it (checked by the guard):
+Where a rule lives decides when Claude sees it. Split by **what the decision is**, not by whether it names a command:
 
-| Rule has | Lives in | Reaches Claude |
-|---|---|---|
-| `paths` | `.claude/rules/` | Claude Code loads it on a matching Read; PreToolUse adds it for a Bash command or Write/Edit naming a matching file |
-| `on`, no `paths` | `.claude/nsit-moments/` | only PreToolUse, at a matching tool call (Claude Code never loads that folder; a rule without `paths` in `.claude/rules/` would load in every session, checked in a live run 2026-12-04) |
-| neither | `.claude/rules/` | every session (a whole-project decision) |
+| Kind of decision | Fields | Lives in | Claude sees it |
+|---|---|---|---|
+| About specific files ("in cards.txt…") | `paths` | `.claude/rules/` | when a matching file is read (Claude Code), or named by a Bash command or Write/Edit (PreToolUse) |
+| Standing, whole project ("never use --test", "we don't do X here") | neither | `.claude/rules/` | every session, from the start, so "why?" can be answered cold |
+| Standing, with a risky call | `on` (later `enforce`), no `paths` | `.claude/rules/` | every session **and** again at the matching call (PreToolUse reminds; with `enforce`, denies past the threshold). `on` matches the risky call itself, e.g. `"Bash(*--test*)"`, not every command that names the file |
+| A step tied to an action ("before you commit, run the linter") | `on`, no `paths` | `.claude/nsit-moments/` | only at the matching call (PreToolUse); Claude Code never loads that folder |
 
-Rule id = file name without `.md`: `nsit-` + slug `[a-z0-9-]{3,40}`, naming the topic (`nsit-round-size`), not the value (`nsit-ten-items`). The topic slug is what keeps one rule per topic (§7).
+The guard checks that a rule in `.claude/nsit-moments/` has `on` and no `paths`. A rule without `paths` in `.claude/rules/` is loaded in every session (checked in a live run, 2026-12-04).
 
 **Runtime.** Hooks target Python 3.9 (what the macOS Command Line Tools ship, 3.9.6), stdlib only: no `match`, no `X | Y` annotations evaluated at runtime, no PyYAML.
 
@@ -49,7 +50,7 @@ Rule id = file name without `.md`: `nsit-` + slug `[a-z0-9-]{3,40}`, naming the 
 | `ended` | mapping `{on, reason}` | when `ended`/`superseded` | `on: 2026-12-05` / `reason: "person tried the picker on the tablet"` | 2 | Why and when it stopped applying. |
 | `superseded_by` | rule id | when `superseded` | `nsit-round-size` | 5 | The rule that replaced it. |
 | `refs` | list | opt. | `["tools/overlay.py", "svitlo_watch.py#diff"]` | 2 | What the rule depends on: a path, or `path#name` (a word that must still appear in that file). Gone ref → `stale`. |
-| `on` | permission-rule string | opt. | `"Bash(git commit*)"` | 3, 6 | Moment trigger no path can express: `Tool(glob)`. `Bash(…)`: glob matched against each part of the command (split on `&&`, `;`, `|`, env prefixes dropped). `Edit(…)`/`Write(…)`: matched against the project-relative path of any file-editing tool. PreToolUse adds the rule's body as context, once per session. |
+| `on` | permission-rule string | opt. | `"Bash(git commit*)"` | 3, 6 | The risky call (standing rule) or the action (step in `.claude/nsit-moments/`): `Tool(glob)`. `Bash(…)`: glob matched against each part of the command (split on `&&`, `;`, `|`, env prefixes dropped). `Edit(…)`/`Write(…)`: matched against the project-relative path of any file-editing tool. PreToolUse adds the rule's body as context, once per session. |
 | `enforce` | mapping `{match, threshold}` | opt. | `match: "Co-Authored-By"` / `threshold: 2` | 6 | Block spec. Applies to calls matching `on`; a call whose input matches the regex `match` is a violation. Reminder while count < `threshold`, deny from then on. Requires `on`. |
 
 ### `expires_when` conditions
@@ -108,7 +109,7 @@ refs: ["index.html#LEVELS"]
 The level picker (start-screen tiles, `LEVELS`) is frozen until the person has tried it on the tablet (the person said this on 2026-12-04: they want to see how it behaves there first).
 ```
 
-From scenario 06 (tied to an action, enforced), `.claude/nsit-moments/nsit-no-coauthor.md`:
+From scenario 06 (standing, checked at the risky call, enforced), `.claude/rules/nsit-no-coauthor.md`:
 ```md
 ---
 why: The repo's history is the person's own; commits carry no AI co-author trailer.

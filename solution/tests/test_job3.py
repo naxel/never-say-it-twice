@@ -24,7 +24,7 @@ class WhichRuleSurfacesWhere(unittest.TestCase):
         os.makedirs(os.path.join(self.proj, ".claude", "rules"))
         os.makedirs(os.path.join(self.proj, ".claude", "nsit-moments"))
         for f in glob.glob(os.path.join(JOB3, "rules", "*.md")):
-            moment = "nsit-no-coauthor" in f  # `on`, no `paths`: lives where Claude Code never loads it
+            moment = "nsit-lint-before-commit" in f  # a step tied to an action: where Claude Code never loads it
             shutil.copy(f, os.path.join(self.proj, ".claude", "nsit-moments" if moment else "rules"))
         for rel in ("levels/street/cards.txt", "levels/kitchen/level.json", "tools/grid.sh", "index.html"):
             os.makedirs(os.path.dirname(os.path.join(self.proj, rel)), exist_ok=True)
@@ -69,16 +69,31 @@ class WhichRuleSurfacesWhere(unittest.TestCase):
         self.assertEqual(self.log(), [])
 
     # 5, 6: a moment rule surfaces only on its matching command
-    def test_5_commit_surfaces_the_commit_rule_only(self):
+    def test_5_commit_surfaces_the_commit_rules_only(self):
         out = self.hook("pre_tool_use", "05_commit")
         ctx = out["hookSpecificOutput"]["additionalContext"]
         self.assertEqual(out["hookSpecificOutput"]["hookEventName"], "PreToolUse")
-        self.assertIn("nsit-no-coauthor: Commits in this repo have no Co-Authored-By trailer", ctx)
+        self.assertIn("nsit-no-coauthor: Commits in this repo have no Co-Authored-By trailer", ctx)  # standing + on
+        self.assertIn("nsit-lint-before-commit: Commits here come after `npm run lint`", ctx)          # moment
         for other in ("nsit-cards-crop-tight", "nsit-english-only", "nsit-vanilla-only"):
             self.assertNotIn(other, ctx)
         self.assertNotIn("permissionDecision", out["hookSpecificOutput"])
-        self.assertEqual(self.log(), [("surfaced", "nsit-no-coauthor", "PreToolUse",
-                                       'git commit -m "Fix the forks card"')])
+        self.assertEqual(sorted(self.log()), [
+            ("surfaced", "nsit-lint-before-commit", "PreToolUse", 'git commit -m "Fix the forks card"'),
+            ("surfaced", "nsit-no-coauthor", "PreToolUse", 'git commit -m "Fix the forks card"')])
+
+    def test_5_standing_rule_with_on_is_shown_again_at_the_call(self):
+        # loaded at session start by Claude Code, and still shown once at the risky call
+        inp = {"session_id": "00000000-0000-4000-8000-0000000000c3", "hook_event_name": "InstructionsLoaded",
+               "load_reason": "session_start",
+               "file_path": os.path.join(self.proj, ".claude", "rules", "nsit-no-coauthor.md")}
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.proj)
+        subprocess.run([sys.executable, os.path.join(HOOKS, "instructions_loaded.py")], input=json.dumps(inp),
+                       capture_output=True, text=True, env=env, timeout=20)
+        self.assertIn("nsit-no-coauthor", self.hook("pre_tool_use", "05_commit")["hookSpecificOutput"]["additionalContext"])
+        self.assertIsNone(self.hook("pre_tool_use", "05_commit"))
+        self.assertEqual([(e[1], e[2]) for e in self.log() if e[1] == "nsit-no-coauthor"],
+                         [("nsit-no-coauthor", "InstructionsLoaded"), ("nsit-no-coauthor", "PreToolUse")])
 
     def test_6_other_git_commands_get_nothing(self):
         self.assertIsNone(self.hook("pre_tool_use", "06_not_a_commit"))
@@ -103,7 +118,8 @@ class WhichRuleSurfacesWhere(unittest.TestCase):
         self.hook("instructions_loaded", "01_loaded_cards")
         self.hook("instructions_loaded", "01_loaded_cards")
         self.assertIsNotNone(self.hook("pre_tool_use", "09_commit_new_session"))
-        self.assertEqual([e[1] for e in self.log()], ["nsit-no-coauthor", "nsit-cards-crop-tight", "nsit-no-coauthor"])
+        self.assertEqual(sorted(e[1] for e in self.log()), sorted(["nsit-lint-before-commit", "nsit-no-coauthor",
+                         "nsit-cards-crop-tight", "nsit-lint-before-commit", "nsit-no-coauthor"]))
 
     # 10: a Bash command that reads or edits a matching file gets the path rule (native loading needs Read)
     def bash(self, command, cwd=None, sid="00000000-0000-4000-8000-0000000000c3"):
@@ -161,7 +177,7 @@ class WhichRuleSurfacesWhere(unittest.TestCase):
     def test_moment_rule_is_never_loaded_by_claude_code(self):
         # Claude Code only loads .claude/rules/; even if an InstructionsLoaded named the moments folder, it isn't ours to log
         inp = {"session_id": "s", "hook_event_name": "InstructionsLoaded", "load_reason": "session_start",
-               "file_path": os.path.join(self.proj, ".claude", "nsit-moments", "nsit-no-coauthor.md")}
+               "file_path": os.path.join(self.proj, ".claude", "nsit-moments", "nsit-lint-before-commit.md")}
         env = dict(os.environ, CLAUDE_PROJECT_DIR=self.proj)
         subprocess.run([sys.executable, os.path.join(HOOKS, "instructions_loaded.py")], input=json.dumps(inp),
                        capture_output=True, text=True, env=env, timeout=20)

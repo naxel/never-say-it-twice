@@ -243,13 +243,14 @@ class SkillIsSelfContained(unittest.TestCase):
 class Validation(unittest.TestCase):
     def test_examples_valid(self):
         for name, where in (("nsit-dry-run-not-test.md", "rules"), ("nsit-picker-frozen.md", "rules"),
-                            ("nsit-no-coauthor.md", "moments")):
+                            ("nsit-no-coauthor.md", "rules"), ("nsit-no-coauthor.md", "moments")):
             with self.subTest(name=name):
                 self.assertEqual(validate.problems(read(os.path.join(FIXTURES, "rules", name)), name, where), [])
 
     def test_where_a_rule_lives(self):
         moment = read(os.path.join(FIXTURES, "rules", "nsit-no-coauthor.md"))
-        self.assertTrue(any("nsit-moments" in p for p in validate.problems(moment, "nsit-no-coauthor.md", "rules")))
+        # a standing decision may carry `on` in .claude/rules/ (loaded every session, checked again at the call)
+        self.assertEqual(validate.problems(moment, "nsit-no-coauthor.md", "rules"), [])
         plain = read(os.path.join(FIXTURES, "rules", "nsit-dry-run-not-test.md"))
         self.assertTrue(any("needs `on`" in p for p in validate.problems(plain, "nsit-dry-run-not-test.md", "moments")))
         with_paths = moment.replace('on: "', 'paths: ["a.txt"]\non: "')

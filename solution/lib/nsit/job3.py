@@ -102,7 +102,9 @@ def bash_paths(command: str, cwd: str, proj: str) -> List[str]:
 
 
 def _mark(state: dict, sid: Optional[str], rid: str) -> bool:
-    """Record rid as surfaced this session; False if it already was."""
+    """Record rid as surfaced this session; False if it already was. Keys: "<id>" when the rule's text reached
+    Claude (native load, path match), "<id>@on" when its `on` moment was hit, so a standing rule loaded at session
+    start is still shown again at its risky call, once."""
     sess = store.session(state, sid)
     if rid in sess["surfaced"]:
         return False
@@ -114,12 +116,12 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
     tool = inp.get("tool_name") or ""
     ti = inp.get("tool_input") or {}
     active = [r for r in rules.list_rules(proj) if r.meta.get("status", "active") == "active"]
-    hits = []
+    hits = []  # (rule, target, surfaced key)
     for r in active:
         if r.meta.get("on"):
             target = on_matches(str(r.meta["on"]), tool, ti, proj)
             if target:
-                hits.append((r, target))
+                hits.append((r, target, r.id + "@on"))
     # A path rule reaches Claude natively only when the file is read with Read. A Bash command that names a
     # matching file (cat, sed -i, …), or a Write/Edit with no Read before it (a new file), gets the rule here.
     files = []
@@ -134,11 +136,11 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
             if r.meta.get("paths") and not any(h[0].id == r.id for h in hits):
                 f = next((f for f in files if _globs_match(r.meta["paths"], f)), None)
                 if f:
-                    hits.append((r, f))
+                    hits.append((r, f, r.id))
     if not hits:
         return None
     with store.state_txn(proj) as state:
-        fresh = [(r, target) for r, target in hits[:MAX_RULES] if _mark(state, _sid(inp), r.id)]
+        fresh = [(r, target) for r, target, key in hits[:MAX_RULES] if _mark(state, _sid(inp), key)]
     if not fresh:
         return None
     secrets = redact.known_secrets(proj)

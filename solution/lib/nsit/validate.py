@@ -90,10 +90,8 @@ def problems(text: str, file_name: str, location: str = "rules", secrets=()) -> 
             {"rules": "rules", "moments": "nsit-moments", "archive": "nsit-archive"}.get(location, location),
             ", ".join(allowed)))
     # Where a rule lives decides when Claude sees it: .claude/rules/ is loaded by Claude Code (every session when
-    # there are no paths), .claude/nsit-moments/ only at the matching tool call.
-    if location == "rules" and meta.get("on") and not meta.get("paths"):
-        out.append("a rule with `on` and no `paths` belongs in .claude/nsit-moments/, not .claude/rules/ (there "
-                   "Claude Code would load it in every session instead of at the moment it is for)")
+    # there are no paths; a standing rule there may also carry `on`, checked again at the risky call), while
+    # .claude/nsit-moments/ holds steps tied to an action, shown only at the matching tool call.
     if location == "moments":
         if not meta.get("on"):
             out.append("a rule in .claude/nsit-moments/ needs `on`; a rule without one belongs in .claude/rules/")
