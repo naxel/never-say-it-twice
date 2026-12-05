@@ -28,7 +28,7 @@ RULE_TOOLS = ("Write", "Edit", "MultiEdit")
 ANSWER_PROGRAMS = {
     "grep", "egrep", "fgrep", "rg", "ag", "ack", "lsof", "pgrep", "pkill", "pidof", "ps", "test", "[", "[[",
     "diff", "cmp", "comm", "which", "type", "hash", "whereis", "false", "nc", "ls", "cat", "head", "tail",
-    "file", "stat", "find", "fd", "wc", "readlink", "realpath", "jq",
+    "file", "stat", "find", "fd", "wc", "readlink", "realpath", "jq", "ss", "netstat",
 }
 GIT_ANSWERS = {"diff", "grep", "merge-base", "show-ref", "rev-parse", "ls-remote", "check-ignore", "cat-file",
                "ls-files", "status", "log", "show", "branch", "config"}
@@ -57,6 +57,21 @@ _SPLIT = re.compile(r"\s*(?:&&|\|\||;|\||\n|(?<![&>])&(?![&>]))\s*")
 _BG_SPLIT = re.compile(r"(?<![&>])&(?![&>])")
 _ENV_WORD = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 NOT_A_LESSON_RE = re.compile(r"(?i)not a lesson")
+# Checks that find the expected way blocked (no non-zero exit needed): a port check that finds a listener, a tool
+# check that finds nothing. They pair with the next different way that works, within the same prompt.
+PORT_CHECKERS = {"lsof", "nc", "ss", "netstat"}
+TOOL_CHECKERS = {"which", "type", "command"}
+_PORT_NUM = re.compile(r"(?<![\d.])(\d{4,5})(?![\d.])")
+SERVER_RE = re.compile(r"http\.server|HTTPServer|\bserve\b|\blisten\(|--port\b|createServer|php -S")
+_PORT_VAR = re.compile(r"\$\{?[A-Za-z_]*(?:PORT|Port|port|P)\}?(?![A-Za-z0-9_])")
+
+LESSON = ("A lesson is a fact about how this project or this machine works that the next session would otherwise "
+          "find out again the hard way: a database that must be started before the tests, a migration script that "
+          "only runs from backend/, a build that needs NODE_OPTIONS set, a CLI that is not installed here so another "
+          "one is used, another program on this machine already holding something the project expects by default (a "
+          "port, a socket, a lock file). Something of the machine that was in the way counts even if it is a running "
+          "process: assume it will be in the way next session too unless you know it was temporary. Not a lesson: a "
+          "typo in a flag, a one-off network timeout, a file you had not created yet.")
 
 
 def _sid(inp: dict) -> Optional[str]:
@@ -205,6 +220,23 @@ def _prune(state: dict) -> None:
     state["pending_failures"] = kept[-MAX_PENDING:]
 
 
+def _record_check(inp: dict, proj: str, part: str, k: str, err: str, blocked: str) -> None:
+    """A check that found the expected way blocked. Only the check command and a written-out reason are kept,
+    never its output (lsof/ps lines carry PIDs)."""
+    secrets = redact.known_secrets(proj)
+    entry = {"id": "f-" + uuid.uuid4().hex[:6], "session": _sid(inp), "time": store.now(), "tool": "Bash",
+             "kind": "check", "key": k, "blocked": blocked, "cwd": _rel_cwd(inp, proj),
+             "command": _short(part, secrets), "error": _short(err, secrets), "fixed_by": None, "told": None,
+             "closed": None}
+    with store.state_txn(proj) as state:
+        _prune(state)
+        if any(f.get("session") == _sid(inp) and f.get("key") == k and not f.get("closed") and not f.get("told")
+               for f in state["pending_failures"]):
+            return  # the same check again: one open entry is enough
+        state["pending_failures"].append(entry)
+        state["pending_failures"] = state["pending_failures"][-MAX_PENDING:]
+
+
 def _record(inp: dict, proj: str, part: str, err: str) -> None:
     k = key(part)
     if not k:
@@ -217,6 +249,37 @@ def _record(inp: dict, proj: str, part: str, err: str) -> None:
         _prune(state)
         state["pending_failures"].append(entry)
         state["pending_failures"] = state["pending_failures"][-MAX_PENDING:]
+
+
+def _ports(text: str) -> List[str]:
+    return [p for p in _PORT_NUM.findall(text or "") if 1024 <= int(p) <= 65535]
+
+
+def port_check(command: str, output: str) -> Optional[Tuple[str, str]]:
+    """(check part, port) when a port check found that port taken: `lsof -nP -iTCP:8766 -sTCP:LISTEN` printing a
+    LISTEN line for :8766, `nc -z 127.0.0.1 8766` reporting success."""
+    for p in parts(command):
+        words = _strip_prefixes(_words(p))
+        if not words or _program(words) not in PORT_CHECKERS:
+            continue
+        for port in _ports(p):
+            for line in (output or "").splitlines():
+                if re.search(r"[:.]%s\b.*LISTEN|LISTEN.*[:.]%s\b|\b%s\b.*(succeeded|open)" % (port, port, port), line):
+                    return p, port
+    return None
+
+
+def tool_check(command: str) -> Optional[Tuple[str, str]]:
+    """(check part, tool) for `which X` / `command -v X` / `type X` (called when the command exited non-zero)."""
+    real = [p for p in parts(command) if _program(_strip_prefixes(_words(p))) not in GLUE]
+    if len(real) != 1:
+        return None
+    words = _strip_prefixes(_words(real[0]))
+    prog = _program(words)
+    args = [w for w in words[1:] if not w.startswith("-")]
+    if prog not in TOOL_CHECKERS or (prog == "command" and "-v" not in words) or len(args) != 1:
+        return None
+    return real[0], os.path.basename(args[0])
 
 
 def failed_part(command: str, exit_code: int) -> Optional[str]:
@@ -254,6 +317,17 @@ def on_failure(inp: dict, proj: str) -> Optional[dict]:
     m = EXIT_RE.match(error)
     code = int(m.group(1)) if m else 1
     output = error[m.end():] if m else error
+    # a port check can sit in a command that exits non-zero for another reason (`lsof …; ls .claude/rules`)
+    pc = None if background_parts(command) else port_check(command, output)
+    if pc:
+        _record_check(inp, proj, pc[0], "port", "port %s already had a listener (%s check)" % (pc[1], _program(
+            _strip_prefixes(_words(pc[0])))), pc[1])
+        return None
+    tc = tool_check(command)
+    if tc:
+        _record_check(inp, proj, tc[0], "tool:" + tc[1], "%s is not installed here (%s)" % (tc[1], tc[0].split()[0]),
+                      tc[1])
+        return None
     part = failed_part(command, code)
     if not part:
         return None
@@ -281,16 +355,56 @@ def _rule_for(proj: str, k: str) -> Optional[str]:
 
 
 def _pair_text(f: dict, rule_id: Optional[str]) -> str:
-    lines = ["never-say-it-twice: earlier in this session `%s` failed (%s), and `%s` then worked."
-             % (f["command"], f["error"], f["fixed_by"]),
-             "Decide whether this shows how this project or machine works, something a later session would hit "
-             "again. If it does, propose a lesson with the `remember` skill (source.kind failure with command, error, "
+    what = "found the way blocked" if f.get("kind") == "check" else "failed"
+    lines = ["never-say-it-twice: earlier in this session `%s` %s (%s), and `%s` then worked."
+             % (f["command"], what, f["error"], f["fixed_by"]),
+             LESSON,
+             "If this is a lesson, propose it with the `remember` skill (source.kind failure: command, error, "
              "fixed_by), stated as what to check or do first rather than only the value that happened to work. If "
-             "it was a one-off (a typo, a flaky network, a wrong guess), say in one line \"not a lesson for this "
-             "project: <why>\". Either answer closes this; it will not come up again."]
+             "not, say in one line \"not a lesson for this project: <why>\". Either answer closes this; it will not "
+             "come up again."]
     if rule_id:
         lines.append("Existing rule %s already covers this command: update it rather than adding a file." % rule_id)
     return "\n".join(lines)
+
+
+def _covered(proj: str, f: dict) -> bool:
+    """An active failure lesson already names the blocked port or tool."""
+    word = re.compile(r"(?<![\w.])%s(?![\w])" % re.escape(f.get("blocked") or "\x00"))
+    for r in rules.list_rules(proj):
+        src = r.meta.get("source") if isinstance(r.meta.get("source"), dict) else {}
+        if src.get("kind") == "failure" and (word.search(r.body) or word.search(str(src.get("command") or ""))
+                                             or word.search(str(src.get("error") or ""))):
+            return True
+    return False
+
+
+def _check_fix(f: dict, keyed, command: str = "") -> Optional[str]:
+    """The part that took a different way after a blocked check: another port (or a $PORT-like variable) after a
+    port check, or a server started without naming the blocked port (`HTTPServer(("127.0.0.1", 0), …)` in a
+    heredoc); any program other than the missing one after a tool check."""
+    blocked = f.get("blocked") or ""
+    if f["key"] == "port" and command and SERVER_RE.search(command) and blocked not in _ports(command):
+        runs = [p for _, p in keyed if _program(_strip_prefixes(_words(p))) in INTERPRETERS | {"npx", "npm", "php"}]
+        return next((p for p in runs if SERVER_RE.search(p)), None) or (runs[0] if runs else None) or next(
+            (p for _, p in keyed if SERVER_RE.search(p)), None)
+    for k, p in keyed:
+        if f["key"] == "port":
+            if any(x != blocked for x in _ports(p)) or (_PORT_VAR.search(p) and blocked not in _ports(p)):
+                return p
+        elif f["key"].startswith("tool:") and _program(_strip_prefixes(_words(p))) != blocked:
+            return p
+    return None
+
+
+def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
+    """A blocked check only pairs with what Claude did next for the same request: close the ones left open."""
+    with store.state_txn(proj) as state:
+        for f in state.get("pending_failures", []):
+            if f.get("kind") == "check" and f.get("session") == _sid(inp) and not f.get("told") \
+                    and not f.get("closed"):
+                f["closed"] = "no-fix"
+    return None
 
 
 def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
@@ -318,6 +432,11 @@ def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
             if part:
                 _record(inp, proj, part, err)
                 return None  # the start failed; this is no fix for anything
+    pc = None if bg else port_check(command, out)  # a command that starts its own server may check that one
+    if pc:
+        _record_check(inp, proj, pc[0], "port", "port %s already had a listener (%s check)" % (pc[1], _program(
+            _strip_prefixes(_words(pc[0])))), pc[1])
+        return None
     secrets = redact.known_secrets(proj)
     cwd = _rel_cwd(inp, proj)
     keyed = [(key(p), p) for p in parts(command) if not is_answer(p)]
@@ -327,11 +446,18 @@ def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
     told = None
     with store.state_txn(proj) as state:
         pend = state.get("pending_failures", [])
-        for f in reversed(pend):
+        # oldest first: the first blocked way is the lesson (8766 busy), not a later retry (8767 busy as well)
+        for f in pend:
             if f.get("session") != sid or f.get("fixed_by") or f.get("closed"):
                 continue
-            # the primary key only: pairing on any part's key matched `for p in <pids>` loops (04 run, 2026-12-04)
-            hit = next((p for k, p in keyed if k == f.get("key")), None)
+            if f.get("kind") == "check":
+                if _covered(proj, f):
+                    f["closed"] = "covered-by-rule"  # the lesson is why Claude checked: it worked, nothing to ask
+                    continue
+                hit = _check_fix(f, keyed, command)
+            else:
+                # the primary key only: pairing on any part's key matched `for p in <pids>` loops (04 run)
+                hit = next((p for k, p in keyed if k == f.get("key")), None)
             if hit is None:
                 continue
             fixed = _short(hit, secrets)
@@ -348,8 +474,10 @@ def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
                 continue
             f["told"] = store.now()
             told = dict(f)
-            for g in pend:  # 8766 failed, 8767 failed, 8768 worked: one pair to decide on, not two
-                if g is not f and g.get("session") == sid and not g.get("closed") and g.get("key") == f["key"]:
+            for g in pend:  # 8766 busy, 8767 failed, 8768 worked: one pair to decide on, not two
+                if g is not f and g.get("session") == sid and not g.get("closed") and not g.get("told") and (
+                        g.get("key") == f["key"] or (_check_fix(g, keyed, command) if g.get("kind") == "check"
+                                                     else any(k == g.get("key") for k, _ in keyed))):
                     g["fixed_by"], g["closed"] = fixed, "same-pair"
             break
     if not told:
@@ -374,9 +502,10 @@ def on_stop(inp: dict, proj: str) -> Optional[dict]:
         ask = [dict(f) for f in open_] if not said_no else []
     if not ask:
         return None
-    pairs = "; ".join("`%s` failed (%s), `%s` worked" % (f["command"], f["error"], f["fixed_by"]) for f in ask[:3])
+    pairs = "; ".join("`%s` did not work (%s), `%s` did" % (f["command"], f["error"], f["fixed_by"]) for f in ask[:3])
     store.append_log(proj, "reminded", trigger="Stop", session=sid)
     return {"decision": "block", "reason": (
-        "never-say-it-twice: a failed command was fixed this session and nothing was decided about it: %s. Either "
-        "propose a lesson with the `remember` skill (source.kind failure), or say in one line \"not a lesson for "
-        "this project: <why>\". Both are fine; this will not be asked again." % pairs)}
+        "never-say-it-twice: this session something did not work and another way did, and nothing was decided "
+        "about it: %s. %s If it is a lesson, propose it with the `remember` skill (source.kind failure); if not, "
+        "say in one line \"not a lesson for this project: <why>\". Both are fine; this will not be asked again."
+        % (pairs, LESSON))}

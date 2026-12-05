@@ -1,6 +1,6 @@
 ---
 name: remember
-description: Use when the person states a decision, a constraint, or a preference with a reason ("never push straight to main, CI only runs on PRs", "keep the API v1 routes untouched until the mobile release ships", "no lodash in this repo"), or relays someone else's ("Anna from design said…", "the team lead wants…"), or when a never-say-it-twice hook says it noticed one, or reports a failed command that then worked (a possible lesson about how the project or machine works). Keeps it as a project rule in .claude/rules/nsit-<slug>.md with who said it, when, why and where it applies, so the next session knows.
+description: Use when the person states a decision, a constraint, or a preference with a reason ("never push straight to main, CI only runs on PRs", "keep the API v1 routes untouched until the mobile release ships", "no lodash in this repo"), or relays someone else's ("Anna from design said…", "the team lead wants…"), or when a never-say-it-twice hook says it noticed one, or reports that something did not work and another way did (a possible lesson about how the project or machine works). Keeps it as a project rule in .claude/rules/nsit-<slug>.md with who said it, when, why and where it applies, so the next session knows.
 ---
 
 # Remember a decision
@@ -74,11 +74,18 @@ After the closing `---`:
 
 The whole file stays under 20 lines.
 
-## A lesson from a failed command
+## A lesson from something that did not work
 
-A hook may report a pair: a command failed, then a similar one worked. First decide whether it is a lesson:
-- **Yes** when a later session would hit the same wall: something about this project or machine (a port that is usually taken, a script that must run from the root, a tool that needs a newer runtime, a service that must be started first).
-- **No** for a typo, a wrong flag you guessed, a flaky network, a file you had not created yet. Then say in one line `not a lesson for this project: <why>` and keep nothing. Extra rules make the real ones harder to find.
+A hook may report a pair: something did not work (a command failed, or a check found the usual way blocked), then another way did. Decide whether it is a lesson.
+
+**A lesson is a fact about how this project or this machine works that the next session would otherwise find out again the hard way.** Examples:
+- the integration tests need the database container started first (`docker compose up -d db`);
+- the migration script only runs from `backend/`, because it reads `./alembic.ini`;
+- `npm run build` here needs `NODE_OPTIONS=--max-old-space-size=4096`, or it runs out of memory;
+- `sed` here is the BSD one (macOS), so an in-place edit is `sed -i ''`, not `sed -i`.
+- another program on this machine already holds what the project expects by default (its usual socket path, a lock file, a well-known port), so the project's tools must check and pick another. That counts even though the cause is a running process: assume it will be in the way next session too, unless you know it was temporary.
+
+**Not a lesson:** a typo in a flag, a one-off network timeout, a file you had not created yet, a guess you corrected at once. Say in one line `not a lesson for this project: <why>` and keep nothing. Extra rules make the real ones harder to find.
 
 A lesson is a standing rule in `.claude/rules/` (loaded from the start, so the next session doesn't fail first), with `source.kind: failure`:
 
@@ -101,7 +108,7 @@ Tests here need the Node version in .nvmrc; run `nvm use` first, the system Node
 
 - `source.command`, `source.error` (the one line that mattered, never full output) and optionally `source.fixed_by`, each at most 160 characters, with no secrets: drop tokens, keys and anything after `--api-key`, `--token`, `password=`.
 - No `source.quote` or `source.who`: the command is the source.
-- The body says **what to check or do first**, not only the value that happened to work: "check whether the port is free and pick a free one", not "use 8080". The value that worked can follow as an example.
+- The body says **what to check or do first**, not only the value that happened to work: "start the db container before the integration tests", not "it worked at 14:02". The value that worked can follow as an example.
 - It ends with `(failed on <source.when>: <reason>)`.
 - Add `on` only if one call is where it bites, matching that call: `"Bash(*npm test*)"`.
 - A rule for the same command already exists (the hook names it) → update that file.

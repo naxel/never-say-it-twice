@@ -55,7 +55,7 @@ class Base(unittest.TestCase):
         self.assertEqual(r.stderr, "")
         return json.loads(r.stdout) if r.stdout.strip() else None
 
-    def fail(self, command, output, code=1, sid=SID, cwd=None):
+    def failed(self, command, output, code=1, sid=SID, cwd=None):
         return self.hook("post_tool_use_failure", sid=sid, hook_event_name="PostToolUseFailure", tool_name="Bash",
                          tool_input={"command": command}, error="Exit code %d\n%s" % (code, output),
                          cwd=cwd or self.proj)
@@ -100,11 +100,13 @@ class AnswersAreNotFailures(Base):
     def test_answers_are_not_kept(self):
         for command, output in self.ANSWERS:
             with self.subTest(command=command):
-                self.assertIsNone(self.fail(command, output))
-        self.assertEqual(self.pending(), [])
+                self.assertIsNone(self.failed(command, output))
+        # `which`/`command -v` finding nothing is kept as a check (it may pair with another way), never a failure
+        self.assertEqual([f.get("kind") for f in self.pending()], ["check"])
+        self.assertEqual(self.pending()[0]["key"], "tool:http-server")
 
     def test_a_real_failure_is_kept(self):
-        self.fail("lsof -i :8766; python3 -m http.server 8766 --bind 127.0.0.1", IN_USE)
+        self.failed("lsof -i :8766; python3 -m http.server 8766 --bind 127.0.0.1", IN_USE)
         [f] = self.pending()
         self.assertEqual(f["key"], "python -m http.server")
         self.assertEqual(f["command"], "python3 -m http.server 8766 --bind 127.0.0.1")
@@ -112,17 +114,17 @@ class AnswersAreNotFailures(Base):
         self.assertIsNone(f["fixed_by"])
 
     def test_no_error_line_is_not_kept(self):
-        self.fail("python3 tools/quiet.py", "done 3 of 4")
+        self.failed("python3 tools/quiet.py", "done 3 of 4")
         self.assertEqual(self.pending(), [])
 
     def test_grep_with_bad_file_exit_2_still_an_answer(self):
-        self.fail("grep -r 8766 nope/", "grep: nope/: No such file or directory", code=2)
+        self.failed("grep -r 8766 nope/", "grep: nope/: No such file or directory", code=2)
         self.assertEqual(self.pending(), [])
 
 
 class Pairing(Base):
     def test_other_port_works_raised_once(self):
-        self.fail("python3 -m http.server 8766 --bind 127.0.0.1", IN_USE)
+        self.failed("python3 -m http.server 8766 --bind 127.0.0.1", IN_USE)
         out = self.ok("python3 -m http.server 8767 --bind 127.0.0.1 & sleep 1; curl -sI localhost:8767; kill %1",
                       "HTTP/1.0 200 OK")
         text = self.context(out)
@@ -141,7 +143,7 @@ class Pairing(Base):
         guarded = ("cd /p/find-game\nif lsof -nP -iTCP:8766 -sTCP:LISTEN; then echo \"PORT BUSY\"; exit 1; fi\n"
                    "python3 -m http.server 8766 --bind 127.0.0.1 >/dev/null 2>&1 &\npid=$!\n"
                    "curl -sS --retry 10 -o /dev/null http://127.0.0.1:8766/\nkill $pid")
-        self.fail(guarded, "COMMAND   PID USER   FD   TYPE\nPython  13374 someone 3u IPv4 0x4b8b TCP 127.0.0.1:8766 "
+        self.failed(guarded, "COMMAND   PID USER   FD   TYPE\nPython  13374 someone 3u IPv4 0x4b8b TCP 127.0.0.1:8766 "
                            "(LISTEN)\nPORT BUSY")
         [f] = self.pending()
         self.assertEqual(f["key"], "python -m http.server")
@@ -155,7 +157,7 @@ class Pairing(Base):
 
     def test_pid_loop_is_not_a_fix(self):
         """04 run, 2026-12-04: `for p in <pids>; do ps …` paired with the failure and stored the PIDs."""
-        self.fail("if lsof -iTCP:8766 -sTCP:LISTEN; then echo busy; exit 1; fi; "
+        self.failed("if lsof -iTCP:8766 -sTCP:LISTEN; then echo busy; exit 1; fi; "
                   "python3 -m http.server 8766 & curl -s \"http://127.0.0.1:8766/?level=kitchen&debug\"", "busy")
         self.assertEqual([f["key"] for f in self.pending()], ["python -m http.server"])
         self.assertEqual(self.context(self.ok("for p in 20743 49928; do ps -o command= -p $p; done", "python3 x")), "")
@@ -164,9 +166,9 @@ class Pairing(Base):
 
     def test_two_taken_ports_make_one_pair(self):
         """Variant 1: 8766 and 8767 both taken, 8768 works; raised once, and not again on the next start."""
-        self.fail("python3 -m http.server 8766", IN_USE)
-        self.fail("python3 -m http.server 8767", IN_USE)
-        self.assertIn("8767", self.context(self.ok("python3 -m http.server 8768 &")))
+        self.failed("python3 -m http.server 8766", IN_USE)
+        self.failed("python3 -m http.server 8767", IN_USE)
+        self.assertIn("http.server 8766", self.context(self.ok("python3 -m http.server 8768 &")))  # the first one
         self.assertEqual(self.context(self.ok("python3 -m http.server 8768 &")), "")
         self.assertEqual(sorted(f.get("closed") or "told" for f in self.pending()), ["same-pair", "told"])
         self.assertEqual(self.stop()["decision"], "block")
@@ -175,7 +177,7 @@ class Pairing(Base):
     def test_script_pairs_on_base_name_across_folders(self):
         """Variant 2: zones.py run from inside levels/kitchen fails, tools/zones.py from the root works."""
         kitchen = os.path.join(self.proj, "levels", "kitchen")
-        self.fail("python3 zones.py kitchen", "FileNotFoundError: [Errno 2] No such file or directory: 'tools'",
+        self.failed("python3 zones.py kitchen", "FileNotFoundError: [Errno 2] No such file or directory: 'tools'",
                   cwd=kitchen)
         [f] = self.pending()
         self.assertEqual((f["key"], f["cwd"]), ("zones.py", "levels/kitchen"))
@@ -184,18 +186,18 @@ class Pairing(Base):
         self.assertEqual(self.pending()[0]["fixed_cwd"], ".")
 
     def test_cd_then_script_pairs_too(self):
-        self.fail("cd levels/kitchen && python3 zones.py kitchen", "FileNotFoundError: [Errno 2] No such file")
+        self.failed("cd levels/kitchen && python3 zones.py kitchen", "FileNotFoundError: [Errno 2] No such file")
         self.assertIn("zones.py", self.context(self.ok("python3 tools/zones.py kitchen levels/kitchen/zones.py")))
 
     def test_same_command_working_is_a_one_off(self):
-        self.fail("git push", "fatal: unable to access 'https://example.invalid/': Could not resolve host")
+        self.failed("git push", "fatal: unable to access 'https://example.invalid/': Could not resolve host")
         self.assertEqual(self.context(self.ok("git push")), "")
         self.assertEqual(self.pending()[0]["closed"], "same-command-worked")
         self.assertIsNone(self.stop())
 
     def test_same_text_with_a_variable_is_a_real_fix(self):
         """Variant 1 run: `$P` was 8767 (busy) in the failure and a free port in the fix."""
-        self.fail("P=8767; lsof -nP -iTCP:$P -sTCP:LISTEN && { echo busy; exit 1; }\n"
+        self.failed("P=8767; lsof -nP -iTCP:$P -sTCP:LISTEN && { echo busy; exit 1; }\n"
                   "python3 -m http.server $P --bind 127.0.0.1 >/dev/null 2>&1 &", "busy")
         self.assertEqual(len(self.pending()), 1)
         out = self.ok("P=$(python3 -c 'import socket;s=socket.socket();s.bind((\"127.0.0.1\",0));print(s.getsockname()[1])')\n"
@@ -203,11 +205,11 @@ class Pairing(Base):
         self.assertIn("busy", self.context(out))
 
     def test_other_session_does_not_pair(self):
-        self.fail("python3 -m http.server 8766", IN_USE)
+        self.failed("python3 -m http.server 8766", IN_USE)
         self.assertEqual(self.context(self.ok("python3 -m http.server 8767 &", sid=OTHER)), "")
 
     def test_unrelated_success_does_not_pair(self):
-        self.fail("python3 -m http.server 8766", IN_USE)
+        self.failed("python3 -m http.server 8766", IN_USE)
         self.assertEqual(self.context(self.ok("tools/grid.sh levels/kitchen/scene.jpg /tmp/g.jpg")), "")
 
     def test_background_start_that_died_is_a_failure(self):
@@ -226,13 +228,105 @@ class Pairing(Base):
     def test_existing_failure_rule_is_named(self):
         os.makedirs(os.path.join(self.proj, ".claude", "rules"))
         write(os.path.join(self.proj, ".claude", "rules", "nsit-local-server-port.md"), FAILURE_RULE)
-        self.fail("python3 -m http.server 8767", IN_USE)
+        self.failed("python3 -m http.server 8767", IN_USE)
         self.assertIn("nsit-local-server-port", self.context(self.ok("python3 -m http.server 8768 &")))
+
+
+LSOF_BUSY = ("COMMAND   PID USER   FD   TYPE DEVICE SIZE/OFF NODE NAME\n"
+             "Python  31963 someone 3u IPv4 0x4b8b 0t0 TCP 127.0.0.1:8766 (LISTEN)")
+
+
+class ChecksThatFindTheWayBlocked(Base):
+    """No non-zero exit: a check finds the usual way blocked and Claude takes another one that works."""
+
+    def test_port_check_then_other_port(self):
+        self.assertIsNone(self.ok("ls .; lsof -nP -iTCP:8766 -sTCP:LISTEN", LSOF_BUSY))
+        [f] = self.pending()
+        self.assertEqual((f["kind"], f["key"], f["blocked"]), ("check", "port", "8766"))
+        self.assertEqual(f["error"], "port 8766 already had a listener (lsof check)")
+        text = self.context(self.ok("python3 -m http.server 8767 --bind 127.0.0.1 >/dev/null 2>&1 & "
+                                    "curl -s localhost:8767/; kill %1", "200"))
+        self.assertIn("found the way blocked", text)
+        self.assertIn("next session would otherwise", text)
+        self.assertNotIn("31963", json.dumps(store.read_state(self.proj)) + json.dumps(store.read_log(self.proj)))
+
+    def test_port_check_then_free_port_loop(self):
+        """The try-3 shape: the fix picks the port in a loop, so it only shows as $PORT."""
+        self.ok("lsof -nP -iTCP:8766 -sTCP:LISTEN", LSOF_BUSY)
+        fix = ("PORT=8767; while lsof -nP -iTCP:$PORT -sTCP:LISTEN >/dev/null; do PORT=$((PORT+1)); done\n"
+               "python3 -m http.server $PORT --bind 127.0.0.1 >/dev/null 2>&1 & PID=$!\ncurl -s localhost:$PORT/")
+        self.assertIn("8766", self.context(self.ok(fix, "200")))
+
+    def test_port_check_in_a_command_that_failed_for_another_reason(self):
+        """04 run: `lsof …8766…; ls .claude/rules` exited 1 because of the ls, so it came as PostToolUseFailure."""
+        self.failed("lsof -nP -iTCP:8766 -sTCP:LISTEN; ls . levels/kitchen; ls .claude/rules 2>/dev/null",
+                    LSOF_BUSY + "\nindex.html\nlevels")
+        [f] = self.pending()
+        self.assertEqual((f["kind"], f["blocked"]), ("check", "8766"))
+
+    def test_first_blocked_way_is_the_pair(self):
+        """Variant-1 run: 8766 found busy, the 8767 guard failed too, a free port worked: ask about 8766."""
+        self.ok("lsof -nP -iTCP:8766 -sTCP:LISTEN", LSOF_BUSY)
+        self.failed("P=8767\nlsof -nP -iTCP:$P -sTCP:LISTEN && { echo \"$P busy\"; exit 1; }\n"
+                    "python3 -m http.server $P --bind 127.0.0.1 >/dev/null 2>&1 &", "8767 busy")
+        text = self.context(self.ok("P=$(python3 -c 'print(0)')\npython3 -m http.server $P --bind 127.0.0.1 &", "200"))
+        self.assertIn("port 8766 already had a listener", text)
+        self.assertEqual(sorted(f.get("closed") or "told" for f in self.pending()), ["same-pair", "told"])
+        self.assertEqual(self.stop()["decision"], "block")
+        self.assertIsNone(self.stop())
+
+    def test_server_on_port_zero_in_a_heredoc_is_a_fix(self):
+        """Variant-1 run: the way that worked served on port 0 from a python heredoc, naming no port."""
+        self.ok("lsof -nP -iTCP:8766 -sTCP:LISTEN", LSOF_BUSY)
+        fix = ("cd /p/find-game || exit 1\npython3 - <<'E'\nimport http.server as h\n"
+               "s=h.ThreadingHTTPServer((\"127.0.0.1\",0),h.SimpleHTTPRequestHandler)\nprint(s.server_port)\nE")
+        self.assertIn("port 8766 already had a listener", self.context(self.ok(fix, "port 53211")))
+
+    def test_unrelated_success_after_port_check_is_no_fix(self):
+        self.ok("lsof -nP -iTCP:8766 -sTCP:LISTEN", LSOF_BUSY)
+        self.assertEqual(self.context(self.ok("tools/grid.sh levels/kitchen/scene.jpg /tmp/g.jpg")), "")
+
+    def test_port_free_is_not_a_check(self):
+        self.ok("lsof -nP -iTCP:8766 -sTCP:LISTEN || echo free", "free")
+        self.assertEqual(self.pending(), [])
+
+    def test_checking_its_own_server_is_not_a_check(self):
+        self.ok("python3 -m http.server 8767 & sleep 1; lsof -nP -iTCP:8767 -sTCP:LISTEN; kill %1",
+                LSOF_BUSY.replace("8766", "8767"))
+        self.assertEqual(self.pending(), [])
+
+    def test_open_check_closes_at_the_next_prompt(self):
+        self.ok("lsof -nP -iTCP:8766 -sTCP:LISTEN", LSOF_BUSY)
+        self.hook("user_prompt_submit", hook_event_name="UserPromptSubmit", prompt="something else now")
+        self.assertEqual(self.pending()[0]["closed"], "no-fix")
+        self.assertEqual(self.context(self.ok("python3 -m http.server 9000 &")), "")
+
+    def test_check_covered_by_a_lesson_is_quiet(self):
+        """Session 2 checks *because* of the lesson; that must not raise a new pair."""
+        os.makedirs(os.path.join(self.proj, ".claude", "rules"))
+        write(os.path.join(self.proj, ".claude", "rules", "nsit-local-server-port.md"), FAILURE_RULE)
+        self.ok("lsof -nP -iTCP:8766 -sTCP:LISTEN", LSOF_BUSY)
+        self.assertEqual(self.context(self.ok("python3 -m http.server 8767 &")), "")
+        self.assertEqual(self.pending()[0]["closed"], "covered-by-rule")
+        self.assertIsNone(self.stop())
+
+    def test_missing_tool_then_another_one(self):
+        self.failed("command -v http-server", "")
+        text = self.context(self.ok("python3 -m http.server 8000 --bind 127.0.0.1 & sleep 1; kill %1"))
+        self.assertIn("http-server is not installed here", text)
+
+    def test_stop_text_defines_a_lesson(self):
+        self.ok("lsof -nP -iTCP:8766 -sTCP:LISTEN", LSOF_BUSY)
+        self.ok("python3 -m http.server 8767 &")
+        reason = self.stop()["reason"]
+        for want in ("fact about how this project or this machine works", "the hard way", "a typo in a flag",
+                     "one-off network", "not a lesson for this project", "even if it is a running process"):
+            self.assertIn(want, reason)
 
 
 class StopAsksForADecision(Base):
     def pair(self):
-        self.fail("python3 -m http.server 8766", IN_USE)
+        self.failed("python3 -m http.server 8766", IN_USE)
         self.ok("python3 -m http.server 8767 &")
 
     def test_asks_once_and_allows_not_a_lesson(self):
@@ -263,7 +357,7 @@ class StopAsksForADecision(Base):
     def test_same_pair_later_is_not_raised_again(self):
         self.pair()
         self.stop(last="not a lesson for this project: one-off")
-        self.fail("python3 -m http.server 8766", IN_USE)
+        self.failed("python3 -m http.server 8766", IN_USE)
         self.assertEqual(self.context(self.ok("python3 -m http.server 8767 &")), "")
         self.assertIsNone(self.stop())
 
@@ -278,7 +372,7 @@ class Secrets(Base):
         s = fakes.ghp()
         tg = fakes.telegram()
         write(os.path.join(self.proj, "config.json"), json.dumps({"token": tg}))
-        self.fail("API_KEY=%s python3 -m http.server 8766 --api-key %s" % (s, s),
+        self.failed("API_KEY=%s python3 -m http.server 8766 --api-key %s" % (s, s),
                   "  501 49928 python3 -c serve --api-key %s\nOSError: [Errno 48] Address already in use (%s)" % (s, tg))
         self.ok("python3 -m http.server 8767 --token plainword123 &")
         self.stop()
@@ -293,7 +387,7 @@ class Secrets(Base):
         self.assertTrue(f["error"].startswith("OSError: [Errno 48] Address already in use"))
 
     def test_only_one_error_line_kept(self):
-        self.fail("python3 -m http.server 8766", "line one\nsecret-ish output line\n" + IN_USE)
+        self.failed("python3 -m http.server 8766", "line one\nsecret-ish output line\n" + IN_USE)
         [f] = self.pending()
         self.assertNotIn("secret-ish", json.dumps(f))
 
