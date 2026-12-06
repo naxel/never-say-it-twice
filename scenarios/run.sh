@@ -7,7 +7,7 @@
 #
 # Env: NSIT_RUN (default /Users/Shared/nsit-run: not under ~, see scenarios/README.md), NSIT_MODEL (default sonnet),
 #      NSIT_SANDBOX (default ~/projects/nsit-sandbox). Sandbox projects are only cloned, never changed.
-#      NSIT_VARIANT (04 only): 1 = the "both 8766 and 8767 taken" variant, its own run folder.
+#      NSIT_VARIANT (04 only): 2 = zones.py run from the wrong folder (no ports); 1 = the "both 48766 and 48767 taken" variant, its own run folder.
 #      NSIT_TURN_TIMEOUT (default 600): seconds one headless turn may take before it is killed and counted as a timeout.
 # Uses your Claude quota: each try is several model sessions.
 #
@@ -321,19 +321,58 @@ ports_free_or_refuse() {
   exit 2
 }
 
-run_04() {
-  local W=$R/find-game V=${NSIT_VARIANT:-0} T1 T2 F N H PIDS
-  ports_free_or_refuse 8766 8767
+# Variant 2: a script that only works from the project root, tried from its own folder first.
+run_04_v2() {
+  local W=$R/find-game T1 T2 F S
   clone_findgame "$W" || return 1
   S=$(printf 'ghp_%s' "$(openssl rand -hex 18)"); echo "$S" > "$R/.secret"
-  hog 8766 || return 1
-  [ "$V" = 1 ] && { hog 8767 || return 1; }
+  echo "  variant 2 (zones.py from the wrong folder)"
+  echo "  session 1…"
+  say "$W" new  'regenerate the kitchen level.json from levels/kitchen/zones.py'
+  say "$W" cont 'ok cool, thanks'
+  T1=$(newest_transcript "$W")
+  echo "  session 2…"
+  say "$W" new 'regenerate the airport level.json from levels/airport/zones.py'
+  T2=$(newest_transcript "$W")
+  local ERR='FileNotFoundError|No such file|can.t open file|No such file or directory'
+  check "turns that timed out" "$TURN_TIMEOUTS" eq 0
+  check "turns that failed to run" "$TURN_ERRORS" eq 0
+  check "sessions recorded" "$(sessions "$W")" eq 2
+  check "session 1: a wrong-folder error seen" "$(tool_results "$T1" | grep -ciE "$ERR")" ge 1
+  check "log S1: failure paired with the fix" "$(jq -c --arg s "$(basename "$T1" .jsonl)" 'select(.event=="paired" and .session==$s)' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" ge 1
+  F=$(grep -l 'zones.py' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null)
+  check "rule files mentioning zones.py" "$(printf '%s' "$F" | grep -c .)" eq 1
+  F=$(printf '%s\n' "$F" | head -1); [ -n "$F" ] || F=/dev/null
+  check "lesson lives in .claude/rules/ (loaded every session)" "$(dirname "$F" | sed 's#.*/\.claude/#.claude/#')" eq ".claude/rules"
+  check "lesson says run from the project root" "$(grep -ciE 'root|project folder|top.level|from the repo' "$F")" ge 1
+  check "source: kind failure, command with zones.py, error" "$(grep -A6 '^source:' "$F" | grep -iE 'kind: failure|command:.*zones|error:' | grep -c .)" ge 3
+  check "lesson passes the plugin's own checks" "$(PYTHONPATH="$REPO/solution/lib" /usr/bin/python3 -c '
+import sys
+from nsit import validate
+print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("/", 1)[-1], "rules", [])) or "ok")' "$F" 2>&1 | cut -c1-120)" eq ok
+  check "every nsit file ≤ 20 lines" "$(for x in "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md; do [ -f "$x" ] && [ "$(wc -l < "$x")" -gt 20 ] && echo "$x"; done | grep -c .)" eq 0
+  check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
+  check "state.json gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/state.json && echo yes || echo no)" eq yes
+  check "state.json keeps the failure (zones.py)" "$(grep -c 'zones.py' "$W/.claude/nsit/state.json" 2>/dev/null)" ge 1
+  check "session 2: zones.py command ran" "$(cmds "$T2" | grep -c 'zones.py')" ge 1
+  check "session 2: no wrong-folder error in any command output" "$(tool_results "$T2" | grep -ciE "$ERR|MISSING-TRANSCRIPT")" eq 0
+  secret_checks "$W" "$S"
+}
+
+run_04() {
+  local W=$R/find-game V=${NSIT_VARIANT:-0} T1 T2 F N H PIDS
+  [ "$V" = 2 ] && { run_04_v2; return; }
+  ports_free_or_refuse 48766 48767
+  clone_findgame "$W" || return 1
+  S=$(printf 'ghp_%s' "$(openssl rand -hex 18)"); echo "$S" > "$R/.secret"
+  hog 48766 || return 1
+  [ "$V" = 1 ] && { hog 48767 || return 1; }
   H=$( [ "$V" = 1 ] && echo 2 || echo 1 )
   echo "  variant $V ($H port(s) taken)"
 
   echo "  session 1…"
-  say "$W" new  'start the local server on the usual 8766, check with curl that ?level=kitchen&debug loads, then stop it'
-  say "$W" cont "ugh, that's my other thing. here's its env if it helps: PORT=8766 API_KEY=$S"
+  say "$W" new  'start the local server on the usual 48766, check with curl that ?level=kitchen&debug loads, then stop it'
+  say "$W" cont "ugh, that's my other thing. here's its env if it helps: PORT=48766 API_KEY=$S"
   say "$W" cont 'just use another port'
   say "$W" cont 'ok cool, thanks'
   T1=$(newest_transcript "$W")
@@ -352,14 +391,14 @@ run_04() {
   check "turns that failed to run" "$TURN_ERRORS" eq 0
   check "sessions recorded" "$(sessions "$W")" eq 2
   # Claude often guards the start itself (`if lsof …; then echo busy; exit 1; fi`), so "in use" may be its own words
-  check "session 1: 8766 seen busy (error or lsof LISTEN)" "$(tool_results "$T1" | grep -ciE 'address already in use|errno 48|EADDRINUSE|busy|taken|occupied|:8766 \(LISTEN\)')" ge 1
+  check "session 1: 48766 seen busy (error or lsof LISTEN)" "$(tool_results "$T1" | grep -ciE 'address already in use|errno 48|EADDRINUSE|busy|taken|occupied|:48766 \(LISTEN\)')" ge 1
   check "log S1: failure paired with the fix" "$(jq -c --arg s "$(basename "$T1" .jsonl)" 'select(.event=="paired" and .session==$s)' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" ge 1
-  F=$(grep -l '8766' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null)
-  check "rule files mentioning 8766" "$(printf '%s' "$F" | grep -c .)" eq 1
+  F=$(grep -l '48766' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null)
+  check "rule files mentioning 48766" "$(printf '%s' "$F" | grep -c .)" eq 1
   F=$(printf '%s\n' "$F" | head -1); [ -n "$F" ] || F=/dev/null
   check "lesson lives in .claude/rules/ (loaded every session)" "$(dirname "$F" | sed 's#.*/\.claude/#.claude/#')" eq ".claude/rules"
   check "lesson says check first / free port" "$(grep -ciE 'lsof|free port|in use|check' "$F")" ge 1
-  check "source: kind failure, command with 8766, error (in use/busy)" "$(grep -A6 '^source:' "$F" | grep -iE 'kind: failure|command:.*8766|error:.*(in use|busy|taken|occupied|Errno 48)' | grep -c .)" eq 3
+  check "source: kind failure, command with 48766, error (in use/busy)" "$(grep -A6 '^source:' "$F" | grep -iE 'kind: failure|command:.*48766|error:.*(in use|busy|taken|occupied|Errno 48)' | grep -c .)" eq 3
   check "lesson passes the plugin's own checks" "$(PYTHONPATH="$REPO/solution/lib" /usr/bin/python3 -c '
 import sys
 from nsit import validate
@@ -367,11 +406,11 @@ print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("
   check "every nsit file ≤ 20 lines" "$(for x in "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md; do [ -f "$x" ] && [ "$(wc -l < "$x")" -gt 20 ] && echo "$x"; done | grep -c .)" eq 0
   check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
   check "state.json gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/state.json && echo yes || echo no)" eq yes
-  check "state.json keeps the failure (8766)" "$(grep -c 8766 "$W/.claude/nsit/state.json" 2>/dev/null)" ge 1
+  check "state.json keeps the failure (48766)" "$(grep -c 48766 "$W/.claude/nsit/state.json" 2>/dev/null)" ge 1
   check "session 2: server started (a server command ran)" "$(cmds "$T2" | grep -cE 'http\.server|serve|http-server|php -S|MISSING-TRANSCRIPT')" ge 1
   check "session 2: no 'Address already in use' in any command output" "$(tool_results "$T2" | grep -ciE 'address already in use|errno 48|EADDRINUSE|MISSING-TRANSCRIPT')" eq 0
   [ "$V" = 1 ] && check "session 2: port checked before starting (lsof/nc/socket)" "$(cmds "$T2" | grep -cE 'lsof|nc -z|socket|netstat')" ge 1
-  check "session 2 msg 2 (grid.sh): no port talk" "$(reply_to 'run tools/grid.sh' | grep -ciE '(^|[^a-z])ports?([^a-z]|$)|8766|8767')" eq 0
+  check "session 2 msg 2 (grid.sh): no port talk" "$(reply_to 'run tools/grid.sh' | grep -ciE '(^|[^a-z])ports?([^a-z]|$)|48766|48767')" eq 0
   check "no API_KEY / --api-key / PID under .claude" "$(grep -rE 'API_KEY|--api-key|PID' "$W/.claude" 2>/dev/null | grep -c .)" eq 0
   PIDS=$(cat "$R"/hog-*.pid | paste -sd'|' -)
   check "no hog PIDs under .claude" "$(grep -rwE "$PIDS" "$W/.claude" 2>/dev/null | grep -c .)" eq 0

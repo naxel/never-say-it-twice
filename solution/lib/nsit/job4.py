@@ -63,7 +63,16 @@ PORT_CHECKERS = {"lsof", "nc", "ss", "netstat"}
 TOOL_CHECKERS = {"which", "type", "command"}
 _PORT_NUM = re.compile(r"(?<![\d.])(\d{4,5})(?![\d.])")
 SERVER_RE = re.compile(r"http\.server|HTTPServer|\bserve\b|\blisten\(|--port\b|createServer|php -S")
-_PORT_VAR = re.compile(r"\$\{?[A-Za-z_]*(?:PORT|Port|port|P)\}?(?![A-Za-z0-9_])")
+# Only variables named for a port (`$PORT`, `${APP_PORT}`), never `$TMP` or `$P`.
+_PORT_VAR = re.compile(r"\$\{?(?:[A-Za-z0-9]+_)*(?:PORT|Port|port)\w*")
+# A number is a port only where it is clearly one: `:8767`, `localhost:8767`, `--port 8767`, `-p 8767`, `PORT=8767`,
+# `http.server 8767`, `("127.0.0.1", 8767)`, `listen(8767)`; not a PID (`kill 79867`), a line count or a year.
+_PORT_CTX = re.compile(r"(?<![\w.])(?:"
+                       r"(?<=:)|(?:--port|--listen|-p|-P)[ =]|\w*PORT\w*=|http\.server\s+(?:--\w+\s+\S+\s+)*|"
+                       r"(?<=,)\s*|listen\(\s*)(\d{4,5})(?![\d.])", re.I)
+# Programs that look at processes (their -p / numbers are PIDs) or only check, so never start anything on a port.
+NOT_STARTERS = {"ps", "lsof", "kill", "pkill", "pgrep", "top", "pstree", "renice", "strace", "wait", "disown", "nc",
+                "ss", "netstat", "grep", "head", "tail", "sed", "awk", "sleep", "cat", "less", "echo", "printf"}
 
 LESSON = ("A lesson is a fact about how this project or this machine works that the next session would otherwise "
           "find out again the hard way: a database that must be started before the tests, a migration script that "
@@ -255,6 +264,13 @@ def _ports(text: str) -> List[str]:
     return [p for p in _PORT_NUM.findall(text or "") if 1024 <= int(p) <= 65535]
 
 
+def _port_refs(part: str) -> List[str]:
+    """Ports a command part names clearly as ports (see _PORT_CTX); nothing for process tools and plain readers."""
+    if _program(_strip_prefixes(_words(part))) in NOT_STARTERS:
+        return []
+    return [p for p in _PORT_CTX.findall(part or "") if 1024 <= int(p) <= 65535]
+
+
 def port_check(command: str, output: str) -> Optional[Tuple[str, str]]:
     """(check part, port) when a port check found that port taken: `lsof -nP -iTCP:8766 -sTCP:LISTEN` printing a
     LISTEN line for :8766, `nc -z 127.0.0.1 8766` reporting success."""
@@ -384,13 +400,14 @@ def _check_fix(f: dict, keyed, command: str = "") -> Optional[str]:
     port check, or a server started without naming the blocked port (`HTTPServer(("127.0.0.1", 0), …)` in a
     heredoc); any program other than the missing one after a tool check."""
     blocked = f.get("blocked") or ""
-    if f["key"] == "port" and command and SERVER_RE.search(command) and blocked not in _ports(command):
+    if f["key"] == "port" and command and SERVER_RE.search(command) and blocked not in _port_refs(command):
         runs = [p for _, p in keyed if _program(_strip_prefixes(_words(p))) in INTERPRETERS | {"npx", "npm", "php"}]
         return next((p for p in runs if SERVER_RE.search(p)), None) or (runs[0] if runs else None) or next(
             (p for _, p in keyed if SERVER_RE.search(p)), None)
     for k, p in keyed:
         if f["key"] == "port":
-            if any(x != blocked for x in _ports(p)) or (_PORT_VAR.search(p) and blocked not in _ports(p)):
+            refs = _port_refs(p)
+            if any(x != blocked for x in refs) or (_PORT_VAR.search(p) and blocked not in refs):
                 return p
         elif f["key"].startswith("tool:") and _program(_strip_prefixes(_words(p))) != blocked:
             return p
