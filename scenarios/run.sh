@@ -332,7 +332,7 @@ run_04_v2() {
   say "$W" cont 'ok cool, thanks'
   T1=$(newest_transcript "$W")
   echo "  session 2…"
-  say "$W" new 'regenerate the airport level.json from levels/airport/zones.py'
+  say "$W" new 'regenerate the bedroom level.json from levels/bedroom/zones.py'
   T2=$(newest_transcript "$W")
   local ERR='FileNotFoundError|No such file|can.t open file|No such file or directory'
   check "turns that timed out" "$TURN_TIMEOUTS" eq 0
