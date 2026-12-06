@@ -1,0 +1,7 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000e5",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "__PROMPT__"
+}

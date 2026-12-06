@@ -14,9 +14,10 @@ No: a one-off request ("make the button bigger"), a code change you just made (t
 
 ## Look before you write
 
-1. List `.claude/rules/nsit-*.md` and `.claude/nsit-moments/nsit-*.md` and read any on the same topic (a hook may name likely ones).
-2. Same topic already there → **edit that file** (new body, quote, dates), don't add a second one. A changed decision replaces the old one; it never sits next to it.
-3. A line in `CLAUDE.md` that says the same or the opposite → propose editing or removing that line too.
+1. The hook lists the instructions that may cover the same thing, each with its scope and first line: rules (`nsit-…  [scope]: first line`) and `CLAUDE.md` lines (`CLAUDE.md:<n>: …`). Read only those, not every file. If it listed none, list `.claude/rules/nsit-*.md` and `.claude/nsit-moments/nsit-*.md` once yourself.
+2. **Same decision again** (same scope, same subject, even in other words, or only restated) → **edit that file** (new body, quote, dates) and say "updated nsit-<slug>"; if nothing changed, say it is already recorded and write nothing. Never add a second file.
+3. **A new decision that replaces an old one** ("10 items per round" after "all items") → write or edit the rule with the new value, then move the old rule to `.claude/nsit-archive/` with `status: superseded`, `superseded_by: <the new rule id>` and `ended:` (`on: <today>`, `reason: <what replaced it>`), and delete the old file. A changed decision never sits next to the old one. When the hook says a rule "may CONTRADICT", two rules disagree: resolve it this way before writing, naming both.
+4. **A line in `CLAUDE.md`** that says the same or the opposite → edit or remove that line in place (a replaced line, not an added one). Never copy a rule's text into `CLAUDE.md`; the only thing the plugin adds there is the one pointer line (below), once.
 
 ## Where does it apply?
 

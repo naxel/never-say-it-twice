@@ -5,7 +5,7 @@ The hooks only state facts; Claude writes the rule (the `remember` skill) and th
 import os
 from typing import Optional
 
-from . import decisions, frontmatter, job2, redact, rules, store, validate
+from . import decisions, frontmatter, job2, job5, redact, rules, store, validate
 
 CONTEXT_MAX = 2000
 RULE_TOOLS = ("Write", "Edit", "MultiEdit")
@@ -48,33 +48,19 @@ def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
         "Decisions are kept as .claude/rules/nsit-<slug>.md (or .claude/nsit-moments/ when tied to an action) with the `remember` skill (who, when, quote, why, "
         "where it applies), written as a normal file edit the person accepts. A one-off request is not a decision.",
     ]
-    same = decisions.same_topic(phrase, rules.list_rules(proj))
+    same = job5.describe(proj, {}, phrase, flag=False)
     if same:
-        lines.append("Existing rules that may cover the same topic (update one of these rather than adding a file):")
-        lines += ["- %s: %s" % (rid, redact.redact(first, secrets)) for rid, first in same]
+        lines.append("Existing instructions that may cover the same thing (update one of these, or supersede it, "
+                     "rather than adding a second file or a contradicting line):")
+        lines += same
+        lines.append(job5.ADVICE)
     text = "\n".join(lines)
     if len(text) > CONTEXT_MAX:
         text = text[:CONTEXT_MAX - 1] + "…"
     return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": text}}
 
 
-def _proposed_content(proj: str, tool: str, ti: dict) -> Optional[str]:
-    """The rule file's content after this Write/Edit/MultiEdit, or None if it can't be worked out."""
-    if tool == "Write":
-        return ti.get("content")
-    path = os.path.join(proj, ti.get("file_path", ""))
-    try:
-        with open(path, encoding="utf-8") as f:
-            text = f.read()
-    except OSError:
-        return None
-    edits = ti.get("edits") if tool == "MultiEdit" else [ti]
-    for e in edits or []:
-        old, new = e.get("old_string", ""), e.get("new_string", "")
-        if not old or old not in text:
-            return None  # the edit will fail on its own
-        text = text.replace(old, new) if e.get("replace_all") else text.replace(old, new, 1)
-    return text
+_proposed_content = rules.proposed_content
 
 
 def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:

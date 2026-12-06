@@ -65,3 +65,22 @@ def list_rules(project_dir: str, archived: bool = False) -> List[Rule]:
     for location, folder in ACTIVE_DIRS:
         out += _from(project_dir, folder, location)
     return out
+
+
+def proposed_content(project_dir: str, tool: str, ti: dict):
+    """A file's content after this Write/Edit/MultiEdit, or None if it can't be worked out."""
+    if tool == "Write":
+        return ti.get("content")
+    path = os.path.join(project_dir, ti.get("file_path", ""))
+    try:
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+    except OSError:
+        return None
+    edits = ti.get("edits") if tool == "MultiEdit" else [ti]
+    for e in edits or []:
+        old, new = e.get("old_string", ""), e.get("new_string", "")
+        if not old or old not in text:
+            return None  # the edit will fail on its own
+        text = text.replace(old, new) if e.get("replace_all") else text.replace(old, new, 1)
+    return text

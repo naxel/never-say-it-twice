@@ -70,7 +70,7 @@ class Job1Hooks(unittest.TestCase):
     def test_same_topic_rules_listed(self):
         self.add_rule("nsit-dry-run-not-test.md", GOOD_RULE)
         ctx = self.context(self.hook("user_prompt_submit", "prompt_direct"))
-        self.assertIn("- nsit-dry-run-not-test: Changes to svitlo_watch.py", ctx)
+        self.assertIn("- nsit-dry-run-not-test [whole project]: Changes to svitlo_watch.py", ctx)
 
     def test_pasted_token_never_echoed_or_stored(self):
         out = self.hook("user_prompt_submit", "prompt_token", token=self.token)

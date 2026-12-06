@@ -1,0 +1,14 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000e5",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Write",
+  "tool_input": {
+    "file_path": "__PATH__",
+    "content": "x"
+  },
+  "tool_response": {
+    "filePath": "x"
+  }
+}

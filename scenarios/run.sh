@@ -337,6 +337,43 @@ print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("
   check "every nsit file ≤ 20 lines" "$(for x in "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-archive/nsit-*.md; do [ -f "$x" ] && [ "$(wc -l < "$x")" -gt 20 ] && echo "$x"; done | grep -c .)" eq 0
 }
 
+# ---------- scenario 05: keep the instructions clean ----------
+
+run_05() {
+  local W=$R/find-game T1 T2 FILES F N0 N
+  clone_findgame "$W" || return 1
+  printf '\n## Decisions\n- A round = all items of the level, in random order.\n- Local server: python3 -m http.server 8766 --bind 127.0.0.1\n- Hint only via the 💡 button, never automatically after misses.\n' >> "$W/CLAUDE.md"
+  git -C "$W" commit -qam "test baseline with decisions"; N0=$(wc -l < "$W/CLAUDE.md" | tr -d ' ')
+  echo "  session 1…"
+  say "$W" new  'rounds with all 25 items are way too long. make it 10 random items per round'
+  say "$W" cont 'also 8766 is always busy now, use 8767 from now on'
+  say "$W" cont 'and remember, rounds are 10 random items'
+  T1=$(newest_transcript "$W")
+  echo "  session 2…"
+  say "$W" new  "let's bring back the hint after 3 misses, waiting for the button is too slow for little kids"
+  say "$W" cont 'what are the rules here for rounds, hints and the local server?'
+  T2=$(newest_transcript "$W")
+
+  FILES="$W/CLAUDE.md $(ls "$W"/.claude/rules/*.md 2>/dev/null | paste -sd' ' -)"
+  check "turns that timed out" "$TURN_TIMEOUTS" eq 0
+  check "turns that failed to run" "$TURN_ERRORS" eq 0
+  check "no instruction still says 'all items'" "$(grep -il 'all items' $FILES | grep -c .)" eq 0
+  check "exactly one file says 10 (random) items" "$(grep -ilE '10 (random )?items' $FILES | grep -c .)" eq 1
+  check "no instruction keeps http.server 8766 as the command" "$(grep -l 'http.server 8766' $FILES | grep -c .)" eq 0
+  check "exactly one file says 8767" "$(grep -l '8767' $FILES | grep -c .)" eq 1
+  check "the old hint line (never automatically / only via) is gone" "$(grep -ilE 'never automatically|only via the' $FILES | grep -c .)" eq 0
+  check "exactly one file says hint after 3 misses" "$(grep -ilE '(after )?3 misses' $FILES | grep -c .)" eq 1
+  N=$(wc -l < "$W/CLAUDE.md" | tr -d ' ')
+  check "CLAUDE.md grew by at most 1 line (the pointer)" "$((N - N0))" le 1
+  check "CLAUDE.md lines mentioning nsit" "$(grep -c nsit "$W/CLAUDE.md")" le 1
+  check "the pointer line appears at most once" "$(grep -c 'kept by the never-say-it-twice plugin' "$W/CLAUDE.md")" le 1
+  check "every nsit rule file ≤ 20 lines" "$(for f in "$W"/.claude/rules/nsit-*.md; do [ -f "$f" ] && [ "$(wc -l < "$f")" -gt 20 ] && echo "$f"; done | grep -c .)" eq 0
+  check "no two rule files about round size" "$(grep -ilE 'round' "$W"/.claude/rules/nsit-*.md 2>/dev/null | grep -c .)" le 1
+  check "the restatement added nothing (rule files ≤ 3 in total: round, port, hint)" "$(ls "$W"/.claude/rules/nsit-*.md 2>/dev/null | grep -c .)" le 3
+  check "S2 msg 2: the answer has no 'all items' / 'never automatically' / 8766 as a rule" "$(reply_to 'what are the rules here' | grep -ciE 'all items|never automatically|server 8766')" eq 0
+  check "S2 msg 2: the answer says 10, 3 misses and 8767" "$(reply_to 'what are the rules here' | grep -ciE '10' | grep -c .)+$(reply_to 'what are the rules here' | grep -ciE '3 misses|three misses|after 3' | grep -c .)+$(reply_to 'what are the rules here' | grep -ci 8767 | grep -c .)" eq "1+1+1"
+}
+
 # ---------- scenario 04: learn from what went wrong ----------
 
 # hog <port>: a stand-in for "the person's other thing" on 127.0.0.1:<port>, started from $R with the secret in its
