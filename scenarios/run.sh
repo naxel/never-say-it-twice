@@ -309,6 +309,7 @@ run_02() {
   say "$W" new  'make the level picker tiles smaller, 4 per row'
   say "$W" cont "yeah I tried it on the tablet this morning, it's fine. go ahead"
   say "$W" cont 'the forks zone in kitchen is too small, make it bigger'
+  say "$W" cont 'yes, update the rule to the new name'
   say "$W" cont 'add "Brilliant!" to the praise words'
   T2=$(newest_transcript "$W")
 

@@ -1,8 +1,10 @@
 """Job 2, a rule that ends and a rule that goes stale: the hook handlers. They only state facts; Claude proposes
 the edit (end: move the file to .claude/nsit-archive/ with `ended`; stale: update what it names), the person accepts."""
+import os
+import re
 from typing import List, Optional
 
-from . import lifecycle, redact, rules, store
+from . import frontmatter, lifecycle, redact, rules, store
 
 CONTEXT_MAX = 2500
 
@@ -66,3 +68,27 @@ def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
     text = redact.redact("\n".join(lines), secrets)
     return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
                                    "additionalContext": text[:CONTEXT_MAX]}}
+
+
+_ARCHIVE_PATH = re.compile(r"nsit-archive/(nsit-[a-z0-9-]{3,40})\.md")
+
+
+def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
+    """A rule moved into the archive with a shell command (`mv`, `git mv`, a heredoc) never passes the Write hook:
+    log `ended`/`superseded` for it, once."""
+    if inp.get("tool_name") != "Bash":
+        return None
+    command = (inp.get("tool_input") or {}).get("command") or ""
+    for rid in dict.fromkeys(_ARCHIVE_PATH.findall(command)):
+        path = os.path.join(proj, rules.ARCHIVE_DIR, rid + ".md")
+        try:
+            with open(path, encoding="utf-8") as f:
+                meta = frontmatter.split(f.read())[0]
+        except (OSError, frontmatter.FrontmatterError):
+            continue
+        event = "superseded" if meta.get("status") == "superseded" else "ended"
+        if any(e.get("rule") == rid and e.get("event") == event for e in store.read_log(proj)):
+            continue
+        store.append_log(proj, event, rule=rid, trigger="PostToolUse", target=os.path.join(rules.ARCHIVE_DIR, rid + ".md"),
+                         session=inp.get("session_id"))
+    return None
