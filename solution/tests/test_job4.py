@@ -275,6 +275,26 @@ class ChecksThatFindTheWayBlocked(Base):
             self.ok("lsof -nP -iTCP:48766 -sTCP:LISTEN", LSOF_BUSY)
             self.assertIn("48766", self.context(self.ok(fix, "200")), fix)
 
+    def test_real_04_command_grouped_server_start(self):
+        """04 run: the server start sits in `… && echo busy || { server & …; }`; `{` must not hide it, and the
+        curl to the new port is enough to pair even without an interpreter part."""
+        self.ok("lsof -nP -iTCP:48766 -sTCP:LISTEN; cat /tmp/fg.pid", LSOF_BUSY + "\n84205")
+        cmd = ('lsof -nP -iTCP:48767 -sTCP:LISTEN && echo busy || { python3 -m http.server 48767 --bind 127.0.0.1 '
+               '>/tmp/fg.log 2>&1 & echo $! >/tmp/fg.pid; sleep 1; curl -s -o /dev/null -w "%{http_code}\\n" '
+               '"http://127.0.0.1:48767/index.html?level=kitchen&debug"; kill $(cat /tmp/fg.pid); sleep 1; '
+               'lsof -nP -iTCP:48767 -sTCP:LISTEN || echo "port free"; }')
+        self.assertIn("port 48766 already had a listener", self.context(self.ok(cmd, "200\nport free")))
+
+    def test_group_wrappers_are_stripped(self):
+        self.assertEqual(job4.parts("a && { b & c; }"), ["a", "b", "c"])
+        self.assertEqual(job4.parts("(python3 -m http.server 1 & echo $! >/tmp/p); sleep 1"),
+                         ["python3 -m http.server 1", "echo $! >/tmp/p", "sleep 1"])
+        self.assertEqual(job4.parts("echo {a,b}"), ["echo {a,b}"])
+
+    def test_server_command_without_interpreter_part_still_pairs_on_another_port(self):
+        self.ok("lsof -nP -iTCP:48766 -sTCP:LISTEN", LSOF_BUSY)
+        self.assertIn("48766", self.context(self.ok("npx serve & sleep 1; curl -s localhost:48767/", "200")))
+
     def test_port_check_in_a_command_that_failed_for_another_reason(self):
         """04 run: `lsof …48766…; ls .claude/rules` exited 1 because of the ls, so it came as PostToolUseFailure."""
         self.failed("lsof -nP -iTCP:48766 -sTCP:LISTEN; ls . levels/kitchen; ls .claude/rules 2>/dev/null",

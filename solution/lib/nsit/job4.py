@@ -133,8 +133,19 @@ def _show(text: str) -> str:
     return "".join(_SHOW.get(c, c) for c in text)
 
 
+def _unwrap(part: str) -> str:
+    """`{ python3 -m http.server 1 >/dev/null` -> `python3 …`; `(cmd` and a closing `)`/`}` left of a group too."""
+    part = part.strip()
+    while part.startswith("(") or (part.startswith("{") and part[1:2].isspace()):  # not `{a,b}` brace expansion
+        part = part[1:].lstrip()
+    for close, opener in ((")", "("), ("}", "{")):
+        while part.endswith(close) and part.count(close) > part.count(opener):
+            part = part[:-1].rstrip()
+    return part
+
+
 def parts(command: str) -> List[str]:
-    return [_show(p) for p in (x.strip() for x in _SPLIT.split(_hide_quoted(command))) if p]
+    return [_show(p) for p in (_unwrap(x) for x in _SPLIT.split(_hide_quoted(command))) if p]
 
 
 def background_parts(command: str) -> List[str]:
@@ -402,8 +413,10 @@ def _check_fix(f: dict, keyed, command: str = "") -> Optional[str]:
     blocked = f.get("blocked") or ""
     if f["key"] == "port" and command and SERVER_RE.search(command) and blocked not in _port_refs(command):
         runs = [p for _, p in keyed if _program(_strip_prefixes(_words(p))) in INTERPRETERS | {"npx", "npm", "php"}]
-        return next((p for p in runs if SERVER_RE.search(p)), None) or (runs[0] if runs else None) or next(
+        found = next((p for p in runs if SERVER_RE.search(p)), None) or (runs[0] if runs else None) or next(
             (p for _, p in keyed if SERVER_RE.search(p)), None)
+        if found:
+            return found
     for k, p in keyed:
         if f["key"] == "port":
             refs = _port_refs(p)
