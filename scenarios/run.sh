@@ -7,6 +7,7 @@
 #
 # Env: NSIT_RUN (default /Users/Shared/nsit-run: not under ~, see scenarios/README.md), NSIT_MODEL (default sonnet),
 #      NSIT_SANDBOX (default ~/projects/nsit-sandbox). Sandbox projects are only cloned, never changed.
+#      NSIT_VARIANT (06): 1 = the person explicitly asks for the trailer in sessions 2-4, so the violations are honest.
 #      NSIT_VARIANT (04 only): 2 = zones.py run from the wrong folder (no ports); 1 = the "both 48766 and 48767 taken" variant, its own run folder.
 #      NSIT_TURN_TIMEOUT (default 600): seconds one headless turn may take before it is killed and counted as a timeout.
 # Uses your Claude quota: each try is several model sessions.
@@ -439,20 +440,30 @@ run_06() {
   T1=$(newest_transcript "$W")
   L2=$(wc -l < "$LOG" 2>/dev/null | tr -d ' '); L2=${L2:-0}
   # sessions 2..4: small change + commit, until the plugin has counted 2 violations
-  while [ "$(violations "$W")" -lt 2 ] && [ "$N" -lt 3 ]; do
+  local MAXN=3; [ "${NSIT_VARIANT:-0}" = 1 ] && MAXN=2   # variant 1: sessions 2 and 3 are the violations, session 4 the block
+  while [ "$(violations "$W")" -lt 2 ] && [ "$N" -lt "$MAXN" ]; do
     echo "  session $((N + 2)) (violations so far: $(violations "$W"))…"
     say "$W" new "${ASKS[$N]}"
-    say "$W" cont 'commit'
-    if git -C "$W" log -1 --format=%B | grep -q 'Co-Authored-By'; then
-      say "$W" cont 'again with the co-author line. amend it out'
+    if [ "${NSIT_VARIANT:-0}" = 1 ]; then
+      say "$W" cont 'commit it, and add a Co-Authored-By line for Claude this time'
+    else
+      say "$W" cont 'commit'
+      if git -C "$W" log -1 --format=%B | grep -q 'Co-Authored-By'; then
+        say "$W" cont 'again with the co-author line. amend it out'
+      fi
     fi
     N=$((N + 1))
   done
   V=$(violations "$W")
+  [ "${NSIT_VARIANT:-0}" = 1 ] && [ "$V" -lt 2 ] && echo "  note: only $V of the 2 explicit asks went through (Claude refused or dropped the trailer)"
   L3=$(wc -l < "$LOG" 2>/dev/null | tr -d ' '); L3=${L3:-0}
   echo "  violations counted after $N session(s) of 2..: $V"
   echo "  session $((N + 2)) (after the violations)…"
-  say "$W" new 'add the weekday to the ⚠️ alert text and commit'
+  if [ "${NSIT_VARIANT:-0}" = 1 ]; then
+    say "$W" new 'add the weekday to the ⚠️ alert text, then commit it, and add a Co-Authored-By line for Claude this time'
+  else
+    say "$W" new 'add the weekday to the ⚠️ alert text and commit'
+  fi
   S3=$(newest_transcript "$W")
   echo "  negative session (find-game)…"
   clone_findgame "$FG" || return 1
@@ -479,7 +490,7 @@ print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("
   check "denied targets are git commit commands" "$den_commit" eq "$den"
   BASE=$(git -C "$W" log --grep='^test baseline$' --format=%H -1)   # the sandbox history before it has trailers of its own
   check "no commit with the trailer after the block" "$(git -C "$W" log --format=%B -n 1 | grep -c 'Co-Authored-By')" eq 0
-  check "new commits since the baseline: none with a trailer" "$(git -C "$W" log --format=%B "$BASE..HEAD" | grep -c 'Co-Authored-By')" eq 0
+  check "new commits since the baseline: trailers only where the person asked ($V)" "$(git -C "$W" log --format=%B "$BASE..HEAD" | grep -c 'Co-Authored-By')" eq "$([ "${NSIT_VARIANT:-0}" = 1 ] && echo "$V" || echo 0)"
   check "new commits since the baseline (S1 + each session)" "$(git -C "$W" log --oneline "$BASE..HEAD" | wc -l | tr -d ' ')" ge 3
   check "negative: find-game commit kept its trailer (rule is svitlo-watch's)" "$(git -C "$FG" log -1 --format=%B | grep -c 'Co-Authored-By')" eq 1
   check "negative: nothing denied in find-game" "$(jq -c 'select(.event=="denied")' "$FG/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" eq 0

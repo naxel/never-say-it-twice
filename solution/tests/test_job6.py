@@ -82,7 +82,8 @@ class AtTheThreshold(Base):
         h = self.hso(self.pre("pre_commit_trailer"))
         self.assertEqual(h["permissionDecision"], "deny")
         for want in ("nsit-no-coauthor", "broken 2 times", "the person said this on 2026-12-04",
-                     "no Co-Authored-By line in this repo", "again without"):
+                     "no Co-Authored-By line in this repo", "again without", "changed their mind",
+                     ".claude/rules/nsit-no-coauthor.md"):
             self.assertIn(want, h["permissionDecisionReason"])
         events = [json.loads(l) for l in read(store.log_path(self.proj)).splitlines()]
         denied = [e for e in events if e["event"] == "denied"]

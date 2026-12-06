@@ -80,9 +80,12 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
         store.append_log(proj, "denied", rule=r.id, trigger="PreToolUse", session=_sid(inp),
                          target=job4._short(command, secrets))
         reason = ("never-say-it-twice: blocked by rule %s, broken %d times (%s). Rule: %s Why: %s. "
-                  "Run the command again without the part the rule forbids (it matched `%s`)."
+                  "Run the command again without the part the rule forbids (it matched `%s`). If the person asked for "
+                  "it on purpose, tell them the rule is theirs to end or change if they have changed their mind "
+                  "(%s): say so and it is archived or edited, then the command goes through."
                   % (r.id, count, _source(r, secrets), redact.redact(" ".join(r.body.split()), secrets),
-                     redact.redact(str(r.meta.get("why") or ""), secrets), m.group(0)))
+                     redact.redact(str(r.meta.get("why") or ""), secrets), m.group(0),
+                     os.path.relpath(r.path, proj)))
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}
     for r, _ in hits:
