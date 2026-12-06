@@ -1,0 +1,16 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000f6",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "PostToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git commit -m \"Bump alert\" -m \"Co-Authored-By: Claude <noreply@anthropic.com>\""
+  },
+  "tool_use_id": "toolu_fixture",
+  "tool_response": {
+    "stdout": "[main 1a2b3c4] Bump alert\n 1 file changed",
+    "stderr": "",
+    "interrupted": false
+  }
+}

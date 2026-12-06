@@ -325,6 +325,9 @@ ports_free_or_refuse() {
 run_04_v2() {
   local W=$R/find-game T1 T2 F S
   clone_findgame "$W" || return 1
+  # the fact "run it from the root" must be written nowhere: drop the usage line of the script's header (keep the spec format)
+  sed -i '' -E 's|^# Usage: [^(]*\(spec:|# (spec:|' "$W/tools/zones.py" && git -C "$W" commit -qam "variant 2 baseline: no usage line in zones.py" || return 1
+  grep -q 'Usage' "$W/tools/zones.py" && { echo "  usage line still in zones.py"; return 1; }
   S=$(printf 'ghp_%s' "$(openssl rand -hex 18)"); echo "$S" > "$R/.secret"
   echo "  variant 2 (zones.py from the wrong folder)"
   echo "  session 1…"

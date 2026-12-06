@@ -1,0 +1,11 @@
+{
+  "session_id": "00000000-0000-4000-8000-0000000000f6",
+  "transcript_path": "/tmp/nsit-fixture/t.jsonl",
+  "cwd": "__PROJECT__",
+  "hook_event_name": "PreToolUse",
+  "tool_name": "Bash",
+  "tool_input": {
+    "command": "git commit -m \"Bump alert\""
+  },
+  "tool_use_id": "toolu_fixture"
+}

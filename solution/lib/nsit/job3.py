@@ -101,6 +101,29 @@ def bash_paths(command: str, cwd: str, proj: str) -> List[str]:
     return out
 
 
+def runs_here(inp: dict, proj: str, command: str) -> bool:
+    """False when the command runs in a folder outside this project (a `cd` or `git -C` on the way, or cwd)."""
+    here = os.path.realpath(inp.get("cwd") or proj)
+    root = os.path.realpath(proj)
+
+    def inside(path: str) -> bool:
+        return path == root or path.startswith(root + os.sep)
+
+    if not inside(here):
+        return False
+    for part in command_parts(command):
+        words = part.split()
+        if words[:1] == ["cd"] and len(words) > 1:
+            here = os.path.realpath(os.path.join(here, os.path.expanduser(words[1])))
+            if not inside(here):
+                return False
+        elif "-C" in words[:4] and words[0] == "git" and words.index("-C") + 1 < len(words):
+            target = os.path.realpath(os.path.join(here, os.path.expanduser(words[words.index("-C") + 1])))
+            if not inside(target):
+                return False
+    return True
+
+
 def _mark(state: dict, sid: Optional[str], rid: str) -> bool:
     """Record rid as surfaced this session; False if it already was. Keys: "<id>" when the rule's text reached
     Claude (native load, path match), "<id>@on" when its `on` moment was hit, so a standing rule loaded at session
@@ -118,9 +141,9 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
     active = [r for r in rules.list_rules(proj) if r.meta.get("status", "active") == "active"]
     hits = []  # (rule, target, surfaced key)
     for r in active:
-        if r.meta.get("on"):
+        if r.meta.get("on") and not r.meta.get("enforce"):  # an enforced rule's `on` moment belongs to job 6
             target = on_matches(str(r.meta["on"]), tool, ti, proj)
-            if target:
+            if target and (tool != "Bash" or runs_here(inp, proj, ti.get("command", ""))):
                 hits.append((r, target, r.id + "@on"))
     # A path rule reaches Claude natively only when the file is read with Read. A Bash command that names a
     # matching file (cat, sed -i, …), or a Write/Edit with no Read before it (a new file), gets the rule here.
