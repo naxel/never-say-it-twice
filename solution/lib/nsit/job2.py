@@ -37,8 +37,14 @@ def session_facts(inp: dict, proj: str) -> List[str]:
                 new = lifecycle.renamed_to(proj, ref.split("#")[0])
                 bits.append("`%s`%s" % (ref, " (git: renamed to `%s`)" % new if new else ""))
             stale.append("- %s names %s, which no longer exists" % (r.id, ", ".join(bits)))
-            store.append_log(proj, "stale", rule=r.id, trigger="SessionStart", target=", ".join(gone)[:200],
-                             session=inp.get("session_id"))
+            with store.state_txn(proj) as state:
+                sess = store.session(state, inp.get("session_id"))
+                fresh = r.id + "@stale" not in sess["surfaced"]
+                if fresh:
+                    sess["surfaced"].append(r.id + "@stale")
+            if fresh:  # once per session per rule, not on every turn's SessionStart
+                store.append_log(proj, "stale", rule=r.id, trigger="SessionStart", target=", ".join(gone)[:200],
+                                 session=inp.get("session_id"))
     out = []
     if ended:
         out.append("never-say-it-twice: these rules have ended (their condition is met); propose ending them:")

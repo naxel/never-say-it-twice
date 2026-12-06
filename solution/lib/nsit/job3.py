@@ -124,6 +124,32 @@ def runs_here(inp: dict, proj: str, command: str) -> bool:
     return True
 
 
+_TOKEN = re.compile(r"[A-Za-z0-9_./~-]+")
+
+
+def command_files(command: str, cwd: str, proj: str) -> List[str]:
+    """Project-relative paths a Bash command names anywhere in its text, also inside a heredoc or an assignment
+    (`p='levels/kitchen/level.json'`, `sed -i '' s/a/b/ levels/kitchen/level.json`), following a `cd`. Files need
+    not exist yet. Only tokens that look like paths (a `/` or an extension)."""
+    here = os.path.normpath(cwd or proj)
+    bases = [here]
+    for part in command_parts(command):
+        words = part.split()
+        if words[:1] == ["cd"] and len(words) > 1:
+            here = os.path.normpath(os.path.join(here, os.path.expanduser(words[1])))
+            bases.append(here)
+    out = []
+    for tok in _TOKEN.findall(command or ""):
+        if "/" not in tok and "." not in tok.strip("."):
+            continue
+        tok = tok[2:] if tok.startswith("./") else tok
+        for base in bases:
+            rel = _rel(proj, os.path.join(base, os.path.expanduser(tok)))
+            if rel and rel not in out:
+                out.append(rel)
+    return out
+
+
 def _mark(state: dict, sid: Optional[str], rid: str) -> bool:
     """Record rid as surfaced this session; False if it already was. Keys: "<id>" when the rule's text reached
     Claude (native load, path match), "<id>@on" when its `on` moment was hit, so a standing rule loaded at session
@@ -140,9 +166,17 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
     ti = inp.get("tool_input") or {}
     active = [r for r in rules.list_rules(proj) if lifecycle.live(r, proj)]
     hits = []  # (rule, target, surfaced key)
+    cmd_files = None
     for r in active:
         if r.meta.get("on") and not r.meta.get("enforce"):  # an enforced rule's `on` moment belongs to job 6
             target = on_matches(str(r.meta["on"]), tool, ti, proj)
+            if not target and tool == "Bash":
+                # an Edit/Write moment also fires on a shell command that names a file matching its glob
+                m = ON_RE.match(str(r.meta["on"]))
+                if m and m.group(1) in FILE_TOOLS:
+                    if cmd_files is None:
+                        cmd_files = command_files(ti.get("command", ""), inp.get("cwd") or proj, proj)
+                    target = next((f for f in cmd_files if fnmatch.fnmatchcase(f, m.group(2).strip())), None)
             if target and (tool != "Bash" or runs_here(inp, proj, ti.get("command", ""))):
                 hits.append((r, target, r.id + "@on"))
     # A path rule reaches Claude natively only when the file is read with Read. A Bash command that names a
@@ -151,6 +185,7 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
     if any(r.meta.get("paths") for r in active):
         if tool == "Bash":
             files = bash_paths(ti.get("command", ""), inp.get("cwd") or proj, proj)
+            files += [f for f in command_files(ti.get("command", ""), inp.get("cwd") or proj, proj) if f not in files]
         elif tool in FILE_TOOLS:
             f = _rel(proj, ti.get("file_path") or ti.get("notebook_path") or "")
             files = [f] if f else []

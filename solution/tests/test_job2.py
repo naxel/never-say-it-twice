@@ -237,6 +237,39 @@ class EndedOrStaleRulesAreNotActive(Base):
         self.assertIn(("ended", "nsit-picker-freeze"), [(e["event"], e["rule"]) for e in store.read_log(self.proj)])
 
 
+MOMENT = dict(body="After moving a zone, run `python3 tools/draw_zones.py levels/kitchen /tmp/ov.jpg` and look at it.",
+              why="guessing numbers never works", extra='on: "Edit(levels/*/level.json)"\n')
+
+
+class MomentOnABashEdit(Base):
+    """An Edit/Write moment also fires on a Bash command that names a file matching its glob."""
+
+    def setUp(self):
+        super().setUp()
+        write(os.path.join(self.proj, "tools", "draw_zones.py"), "x\n")
+        self.add("zone-check", rule_text(**MOMENT), folder="nsit-moments")
+
+    def test_heredoc_sed_and_cd_sed_fire_it_once_each_session(self):
+        for fx in ("pre_bash_heredoc", "pre_bash_sed", "pre_bash_cd_sed"):
+            out = self.hook("pre_tool_use", fx)
+            self.assertIn("nsit-zone-check", self.ctx(out), fx)
+
+    def test_once_per_session(self):
+        self.assertIn("nsit-zone-check", self.ctx(self.hook("pre_tool_use", "pre_bash_sed")))
+        self.assertEqual(self.ctx(self.hook("pre_tool_use", "pre_bash_sed")), "")
+
+    def test_a_command_that_names_other_files_is_untouched(self):
+        self.assertEqual(self.ctx(self.hook("pre_tool_use", "pre_bash_other")), "")
+
+    def test_stale_is_logged_once_per_session(self):
+        self.add("zone-check", rule_text(**dict(MOMENT, body=MOMENT["body"].replace("draw_zones", "overlay"))),
+                 folder="nsit-moments")
+        os.remove(os.path.join(self.proj, "tools", "overlay.py"))
+        for _ in range(3):
+            self.assertIn("nsit-zone-check", self.start())
+        self.assertEqual([e["event"] for e in store.read_log(self.proj) if e["event"] == "stale"], ["stale"])
+
+
 class MovedWithAShellCommand(Base):
     def test_mv_into_the_archive_is_logged_once(self):
         archived = rule_text(**dict(PICKER, status="ended")).replace(
