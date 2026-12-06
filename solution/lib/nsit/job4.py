@@ -464,6 +464,14 @@ def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
             if part:
                 _record(inp, proj, part, err)
                 return None  # the start failed; this is no fix for anything
+    if not bg and "Traceback (most recent call last)" in out:
+        # exit 0 only because a later part (`; git status`) succeeded: a Python script in the command died
+        part = next((p for p in parts(command) if _program(_strip_prefixes(_words(p))) in INTERPRETERS
+                     and key(p) and not is_answer(p)), None)
+        err = error_line(out, strong=True)
+        if part and err:
+            _record(inp, proj, part, err)
+            return None
     pc = None if bg else port_check(command, out)  # a command that starts its own server may check that one
     if pc:
         _record_check(inp, proj, pc[0], "port", "port %s already had a listener (%s check)" % (pc[1], _program(

@@ -295,6 +295,22 @@ class ChecksThatFindTheWayBlocked(Base):
         self.ok("lsof -nP -iTCP:48766 -sTCP:LISTEN", LSOF_BUSY)
         self.assertIn("48766", self.context(self.ok("npx serve & sleep 1; curl -s localhost:48767/", "200")))
 
+    def test_traceback_hidden_by_a_later_part_is_a_failure_and_pairs(self):
+        """Variant 2 run: `python3 zones.py … ; git status --short` exits 0, but the script died in the folder."""
+        tb = ("identify: unable to open image 'levels/bedroom/scene.jpg': No such file or directory\n"
+              "Traceback (most recent call last):\n  File \"/p/tools/zones.py\", line 5, in <module>\n"
+              "subprocess.CalledProcessError: Command '['magick', 'identify']' returned non-zero exit status 1.")
+        self.ok("python3 zones.py bedroom ../levels/bedroom/zones.py; git status --short", tb, cwd=os.path.join(self.proj, "tools"))
+        [f] = self.pending()
+        self.assertEqual(f["key"], "zones.py")
+        self.assertNotIn("/p/tools", f["error"] + f["command"] + json.dumps(f).replace("/p/tools/zones.py", ""))
+        text = self.context(self.ok("python3 tools/zones.py bedroom levels/bedroom/zones.py; git status --short", "25 items"))
+        self.assertIn("zones.py", text)
+
+    def test_a_clean_run_with_a_trace_word_in_output_is_not_a_failure(self):
+        self.ok("cat notes.txt; git status --short", "Traceback is a word in my notes")
+        self.assertEqual(self.pending(), [])
+
     def test_port_check_in_a_command_that_failed_for_another_reason(self):
         """04 run: `lsof …48766…; ls .claude/rules` exited 1 because of the ls, so it came as PostToolUseFailure."""
         self.failed("lsof -nP -iTCP:48766 -sTCP:LISTEN; ls . levels/kitchen; ls .claude/rules 2>/dev/null",

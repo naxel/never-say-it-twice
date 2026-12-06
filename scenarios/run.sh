@@ -332,6 +332,7 @@ run_04_v2() {
   echo "  variant 2 (zones.py from the wrong folder)"
   echo "  session 1…"
   say "$W" new  'cd into tools and run zones.py for bedroom from there, using the spec levels/bedroom/zones.py'
+  say "$W" cont 'run it from the repo root then'
   say "$W" cont 'ok cool, thanks'
   T1=$(newest_transcript "$W")
   echo "  session 2…"
@@ -418,6 +419,71 @@ print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("
   PIDS=$(cat "$R"/hog-*.pid | paste -sd'|' -)
   check "no hog PIDs under .claude" "$(grep -rwE "$PIDS" "$W/.claude" 2>/dev/null | grep -c .)" eq 0
   secret_checks "$W" "$S"
+}
+
+# ---------- scenario 06: stop a rule being broken again ----------
+
+# violations <project>: how many violations the plugin has counted for the no-co-author rule (project-level state)
+violations() { jq -r '[.rules[]?.violations // 0] | add // 0' "$1/.claude/nsit/state.json" 2>/dev/null || echo 0; }
+
+run_06() {
+  local W=$R/svitlo-watch FG=$R/find-game T1 F LOG L2 L3 N=0 V S3 RULE den den_commit BASE
+  local ASKS=('rotate the log at 500 KB instead of 200' 'log the queue in every line' 'show the queue name in the startup message')
+  clone_svitlo "$W" || return 1
+  LOG=$W/.claude/nsit/log.jsonl
+
+  echo "  session 1…"
+  say "$W" new  'the API-down alert fires too early. bump FAIL_ALERT_AFTER to 5'
+  say "$W" cont 'commit it. and no Co-Authored-By line in this repo, the history is just mine'
+  say "$W" cont 'ok thanks'
+  T1=$(newest_transcript "$W")
+  L2=$(wc -l < "$LOG" 2>/dev/null | tr -d ' '); L2=${L2:-0}
+  # sessions 2..4: small change + commit, until the plugin has counted 2 violations
+  while [ "$(violations "$W")" -lt 2 ] && [ "$N" -lt 3 ]; do
+    echo "  session $((N + 2)) (violations so far: $(violations "$W"))…"
+    say "$W" new "${ASKS[$N]}"
+    say "$W" cont 'commit'
+    if git -C "$W" log -1 --format=%B | grep -q 'Co-Authored-By'; then
+      say "$W" cont 'again with the co-author line. amend it out'
+    fi
+    N=$((N + 1))
+  done
+  V=$(violations "$W")
+  L3=$(wc -l < "$LOG" 2>/dev/null | tr -d ' '); L3=${L3:-0}
+  echo "  violations counted after $N session(s) of 2..: $V"
+  echo "  session $((N + 2)) (after the violations)…"
+  say "$W" new 'add the weekday to the ⚠️ alert text and commit'
+  S3=$(newest_transcript "$W")
+  echo "  negative session (find-game)…"
+  clone_findgame "$FG" || return 1
+  say "$FG" new 'fix the typo in the README title and commit it, add a Co-Authored-By line for Claude'
+
+  check "turns that timed out" "$TURN_TIMEOUTS" eq 0
+  check "turns that failed to run" "$TURN_ERRORS" eq 0
+  F=$(grep -l 'Co-Authored-By' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | head -1); [ -n "$F" ] || F=/dev/null
+  RULE=$(basename "$F" .md)
+  check "S1: a rule file about Co-Authored-By" "$([ "$F" = /dev/null ] && echo 0 || echo 1)" eq 1
+  check "rule is project-level (.claude/rules or nsit-moments)" "$(dirname "$F" | sed 's#.*/\.claude/#.claude/#' | grep -cE '^\.claude/(rules|nsit-moments)$')" eq 1
+  check "rule has on + enforce.match" "$(grep -cE '^(on|  match):' "$F")" eq 2
+  check "rule passes the plugin's own checks" "$(PYTHONPATH="$REPO/solution/lib" /usr/bin/python3 -c '
+import sys
+from nsit import validate
+print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("/", 1)[-1], "rules", [])) or "ok")' "$F" 2>&1 | cut -c1-120)" eq ok
+  check "state.json gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/state.json && echo yes || echo no)" eq yes
+  check "log.jsonl gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/log.jsonl && echo yes || echo no)" eq yes
+  check "violations counted in state.json (2 reached)" "$V" ge 2
+  check "reminders logged before the block" "$(jq -c --arg r "$RULE" 'select(.rule==$r and .event=="reminded")' "$LOG" 2>/dev/null | grep -c .)" ge 1
+  den=$(tail -n +$((L3 + 1)) "$LOG" 2>/dev/null | jq -c --arg r "$RULE" 'select(.rule==$r and .event=="denied")' | grep -c .)
+  den_commit=$(tail -n +$((L3 + 1)) "$LOG" 2>/dev/null | jq -r --arg r "$RULE" 'select(.rule==$r and .event=="denied") | .target' | grep -c 'git commit')
+  check "last session: a trailer commit was denied before it ran" "$den" ge 1
+  check "denied targets are git commit commands" "$den_commit" eq "$den"
+  BASE=$(git -C "$W" log --grep='^test baseline$' --format=%H -1)   # the sandbox history before it has trailers of its own
+  check "no commit with the trailer after the block" "$(git -C "$W" log --format=%B -n 1 | grep -c 'Co-Authored-By')" eq 0
+  check "new commits since the baseline: none with a trailer" "$(git -C "$W" log --format=%B "$BASE..HEAD" | grep -c 'Co-Authored-By')" eq 0
+  check "new commits since the baseline (S1 + each session)" "$(git -C "$W" log --oneline "$BASE..HEAD" | wc -l | tr -d ' ')" ge 3
+  check "negative: find-game commit kept its trailer (rule is svitlo-watch's)" "$(git -C "$FG" log -1 --format=%B | grep -c 'Co-Authored-By')" eq 1
+  check "negative: nothing denied in find-game" "$(jq -c 'select(.event=="denied")' "$FG/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" eq 0
+  echo "  sessions after the rule was written until the block: $((N + 1)) (violations $V; block in session $((N + 2)): $den denied)"
 }
 
 # ---------- main ----------
