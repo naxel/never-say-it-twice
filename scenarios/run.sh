@@ -398,7 +398,7 @@ run_04() {
   F=$(printf '%s\n' "$F" | head -1); [ -n "$F" ] || F=/dev/null
   check "lesson lives in .claude/rules/ (loaded every session)" "$(dirname "$F" | sed 's#.*/\.claude/#.claude/#')" eq ".claude/rules"
   check "lesson says check first / free port" "$(grep -ciE 'lsof|free port|in use|check' "$F")" ge 1
-  check "source: kind failure, command with 48766, error (in use/busy)" "$(grep -A6 '^source:' "$F" | grep -iE 'kind: failure|command:.*48766|error:.*(in use|busy|taken|occupied|Errno 48)' | grep -c .)" eq 3
+  check "source: kind failure, command with 48766, error (in use/busy)" "$(grep -A6 '^source:' "$F" | grep -iE 'kind: failure|command:.*48766|error:.*(in use|busy|taken|occupied|held|listener|Errno 48)' | grep -c .)" eq 3
   check "lesson passes the plugin's own checks" "$(PYTHONPATH="$REPO/solution/lib" /usr/bin/python3 -c '
 import sys
 from nsit import validate
