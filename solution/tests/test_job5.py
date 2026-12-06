@@ -156,5 +156,80 @@ class OnePointerLine(Base):
         self.assertIsNone(self.edit("- A round = all items, in random order.", "- A round = 10 random items."))
 
 
+BASELINE = ('# find-game\n\nPicture-book "find the item" browser game: one index.html, vanilla JS, no build step.\n'
+            'Level = levels/<name>/{scene.jpg, level.json, cards/, cards.txt, src/}; zones [x,y,w,h] in % of the scene.\n'
+            '\n## Decisions\n- A round = all items of the level, in random order.\n'
+            '- Local server: python3 -m http.server 8766 --bind 127.0.0.1\n'
+            '- Hint only via the \U0001F4A1 button, never automatically after misses.\n')
+SVITLO = '# svitlo-watch\n\nPolls the grid status API.\n\n## Decisions\n- Alert once after 3 failed API calls in a row.\n'
+
+
+class NoticesWhatTouchesAnExistingLine(Base):
+    """Replayed from the job-5 review: prompts the marker list missed (05 base and its two variants)."""
+
+    def setUp(self):
+        super().setUp()
+        os.remove(os.path.join(self.proj, ".claude", "rules", "nsit-round-size.md"))
+        write(os.path.join(self.proj, "CLAUDE.md"), BASELINE)
+
+    def prompt(self, text, session="00000000-0000-4000-8000-0000000000e5"):
+        out = self.hook("user_prompt_submit", "prompt", prompt=text)
+        return self.ctx(out)
+
+    def noticed(self):
+        return [e for e in store.read_log(self.proj) if e["event"] == "noticed"]
+
+    def test_the_replayed_prompts_are_noticed(self):
+        cases = [
+            ("rounds with all 25 items are way too long. make it 10 random items per round", "CLAUDE.md:7:"),
+            ("and remember, rounds are 10 random items", "CLAUDE.md:7:"),
+            ("let's bring back the hint after 3 misses, waiting for the button is too slow for little kids",
+             "CLAUDE.md:9:"),
+            ("keep it one html file, no npm", "CLAUDE.md:3:"),
+            ("no build tools please, vanilla only", "CLAUDE.md:3:"),
+        ]
+        for text, line in cases:
+            ctx = self.prompt(text)
+            self.assertIn("noticed", ctx, text)
+            self.assertIn(line, ctx, text)
+        self.assertEqual(len(self.noticed()), len(cases))
+
+    def test_variant_1_failure_vs_failed(self):
+        write(os.path.join(self.proj, "CLAUDE.md"), SVITLO)
+        ctx = self.prompt("the failure alert is too twitchy, make it 5 in a row")
+        self.assertIn("CLAUDE.md:6: - Alert once after 3 failed API calls in a row.", ctx)
+
+    def test_requests_that_touch_nothing_stay_silent(self):
+        for text in ("make the button bigger", "fix the typo in the hint text", "don't edit anything",
+                     "what are the rules here for rounds, hints and the local server?"):
+            self.assertEqual(self.prompt(text), "", text)
+        self.assertEqual(self.noticed(), [])
+
+    def test_a_long_task_description_is_not_a_restated_decision(self):
+        self.assertEqual(self.prompt("please look at the round code and the random items " * 12), "")
+
+    def test_an_active_rule_counts_like_a_claude_md_line(self):
+        self.put("nsit-one-file", rule("The game stays one index.html with vanilla JS; no npm, no build tools.",
+                                       why="the kids' tablet opens it from a folder"))
+        ctx = self.prompt("no build tools please, vanilla only")
+        self.assertIn("nsit-one-file [whole project]", ctx)
+        self.assertEqual(len(self.noticed()), 1)
+
+    def test_the_hook_says_to_remove_a_replaced_claude_md_line_and_write_a_rule(self):
+        ctx = self.prompt("also 8766 is always busy now, use 8767 from now on")
+        self.assertIn("CLAUDE.md:8:", ctx)
+        self.assertIn("remove that line and write the decision as an nsit rule", ctx)
+        self.assertIn("stay as they are", ctx)
+
+    def test_the_skill_says_the_same(self):
+        skill = read(os.path.join(ROOT, "skills", "remember", "SKILL.md"))
+        self.assertIn("**remove that line**", skill)
+        self.assertIn("write the decision as an nsit rule", skill)
+        self.assertIn("did not touch stay exactly as they are", skill)
+        self.assertIn("no blank line before it", skill)
+        self.assertIn("Never quote or name the value it replaced", skill)
+        self.assertNotIn("edit or remove that line in place", skill)
+
+
 if __name__ == "__main__":
     unittest.main()

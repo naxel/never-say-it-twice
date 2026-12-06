@@ -32,8 +32,26 @@ def on_session_start(inp: dict, proj: str) -> Optional[dict]:
     return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
 
 
+TOUCH_MAX = 400  # a longer prompt is a task description, not a decision that restates an instruction
+
+
+def _touching(prompt: str, proj: str):
+    """A short prompt with no decision marker that still talks about an existing CLAUDE.md line or active rule:
+    two shared topic words, or one when it also holds a directive ("keep it …", "no …"). Returns
+    (phrase, lines naming what it touches) or (None, [])."""
+    text = " ".join(prompt.split())
+    if not text or len(text) > TOUCH_MAX or "?" in text:  # a question about the rules is not a decision
+        return None, []
+    lines = job5.describe(proj, {}, text, flag=False, min_shared=1 if decisions.is_directive(text) else 2)
+    return (text[:decisions.PHRASE_MAX], lines) if lines else (None, [])
+
+
 def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
-    phrase = decisions.notice(inp.get("prompt") or "")
+    prompt = inp.get("prompt") or ""
+    phrase = decisions.notice(prompt)
+    touched = []
+    if not phrase:
+        phrase, touched = _touching(prompt, proj)
     if not phrase:
         return None
     secrets = redact.known_secrets(proj)
@@ -48,7 +66,7 @@ def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
         "Decisions are kept as .claude/rules/nsit-<slug>.md (or .claude/nsit-moments/ when tied to an action) with the `remember` skill (who, when, quote, why, "
         "where it applies), written as a normal file edit the person accepts. A one-off request is not a decision.",
     ]
-    same = job5.describe(proj, {}, phrase, flag=False)
+    same = touched or job5.describe(proj, {}, phrase, flag=False)
     if same:
         lines.append("Existing instructions that may cover the same thing (update one of these, or supersede it, "
                      "rather than adding a second file or a contradicting line):")
@@ -143,7 +161,8 @@ def on_stop(inp: dict, proj: str) -> Optional[dict]:
                      "the `remember` skill; if it was a one-off request, say so in one line." % quoted)
     if need_pointer:
         parts.append("a rule was kept this session (%s) but CLAUDE.md does not have the pointer line yet. Propose "
-                     "adding this exact line at the end of CLAUDE.md (create the file if missing): %s"
+                     "adding this exact line as the new last line of CLAUDE.md, right after the old last line with no "
+                     "blank line between (create the file if missing): %s"
                      % (", ".join(captured), rules.POINTER))
     store.append_log(proj, "reminded", trigger="Stop", session=_sid(inp))
     return {"decision": "block", "reason": "never-say-it-twice: " + " Also, ".join(parts)}

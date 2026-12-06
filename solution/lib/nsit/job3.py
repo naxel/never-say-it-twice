@@ -150,6 +150,51 @@ def command_files(command: str, cwd: str, proj: str) -> List[str]:
     return out
 
 
+_SHELL_WRITER = re.compile(r"^(?:sed|gsed|perl)$")
+_IN_PLACE = re.compile(r"^-[A-Za-z]*i|^--in-place")
+_REDIRECT = re.compile(r"(?<![0-9&<])>>?(?![>&])\s*[\'\"]?([^\s\'\"|;&<>()]+)")
+_SCRIPT_WRITE = re.compile(
+    r"open\([^()]*[\'\"](?:[rb]*[wax]|r\+)[bt+]*[\'\"]|\bwrite\(|\bdump\(|\bwrite_(?:text|bytes)\(")
+
+
+def written_files(command: str, cwd: str, proj: str) -> List[str]:
+    """Project-relative paths a Bash command WRITES: `sed -i` / `perl -pi` on it, `> f` / `>> f`, `tee f`, `mv`/`cp`
+    onto it, or, when a script in the command opens a file for writing / calls write( or dump(, every file the
+    command names. A read (`cat`, `grep`, `git diff`, `python3 -c json.load`) writes nothing."""
+    out: List[str] = []
+
+    def add(files):
+        out.extend(f for f in files if f not in out)
+
+    here = os.path.normpath(cwd or proj)
+    for part in command_parts(command):
+        try:
+            words = shlex.split(part)
+        except ValueError:
+            words = part.split()
+        if not words:
+            continue
+        if words[0] == "cd" and len(words) > 1:
+            here = os.path.normpath(os.path.join(here, os.path.expanduser(words[1])))
+            continue
+        flags = [w for w in words[1:] if w.startswith("-")]
+        args = [w for w in words[1:] if not w.startswith("-")]
+        named = []
+        if _SHELL_WRITER.match(os.path.basename(words[0])) and any(_IN_PLACE.match(f) for f in flags):
+            named = args
+        elif words[0] == "tee":
+            named = args
+        elif words[0] in ("mv", "cp", "install") and len(args) >= 2:
+            named = args[-1:]
+        for m in _REDIRECT.finditer(part):
+            named.append(m.group(1))
+        for w in named:
+            add(command_files(w, here, proj))
+    if _SCRIPT_WRITE.search(command or ""):
+        add(command_files(command, cwd or proj, proj))
+    return out
+
+
 def _mark(state: dict, sid: Optional[str], rid: str) -> bool:
     """Record rid as surfaced this session; False if it already was. Keys: "<id>" when the rule's text reached
     Claude (native load, path match), "<id>@on" when its `on` moment was hit, so a standing rule loaded at session
@@ -171,11 +216,11 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
         if r.meta.get("on") and not r.meta.get("enforce"):  # an enforced rule's `on` moment belongs to job 6
             target = on_matches(str(r.meta["on"]), tool, ti, proj)
             if not target and tool == "Bash":
-                # an Edit/Write moment also fires on a shell command that names a file matching its glob
+                # an Edit/Write moment also fires on a shell command that WRITES a file matching its glob (a read does not)
                 m = ON_RE.match(str(r.meta["on"]))
                 if m and m.group(1) in FILE_TOOLS:
                     if cmd_files is None:
-                        cmd_files = command_files(ti.get("command", ""), inp.get("cwd") or proj, proj)
+                        cmd_files = written_files(ti.get("command", ""), inp.get("cwd") or proj, proj)
                     target = next((f for f in cmd_files if fnmatch.fnmatchcase(f, m.group(2).strip())), None)
             if target and (tool != "Bash" or runs_here(inp, proj, ti.get("command", ""))):
                 hits.append((r, target, r.id + "@on"))

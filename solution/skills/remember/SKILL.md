@@ -17,7 +17,7 @@ No: a one-off request ("make the button bigger"), a code change you just made (t
 1. The hook lists the instructions that may cover the same thing, each with its scope and first line: rules (`nsit-…  [scope]: first line`) and `CLAUDE.md` lines (`CLAUDE.md:<n>: …`). Read only those, not every file. If it listed none, list `.claude/rules/nsit-*.md` and `.claude/nsit-moments/nsit-*.md` once yourself.
 2. **Same decision again** (same scope, same subject, even in other words, or only restated) → **edit that file** (new body, quote, dates) and say "updated nsit-<slug>"; if nothing changed, say it is already recorded and write nothing. Never add a second file.
 3. **A new decision that replaces an old one** ("10 items per round" after "all items") → write or edit the rule with the new value, then move the old rule to `.claude/nsit-archive/` with `status: superseded`, `superseded_by: <the new rule id>` and `ended:` (`on: <today>`, `reason: <what replaced it>`), and delete the old file. A changed decision never sits next to the old one. When the hook says a rule "may CONTRADICT", two rules disagree: resolve it this way before writing, naming both.
-4. **A line in `CLAUDE.md`** that says the same or the opposite → edit or remove that line in place (a replaced line, not an added one). Never copy a rule's text into `CLAUDE.md`; the only thing the plugin adds there is the one pointer line (below), once.
+4. **A line in `CLAUDE.md`** that the person's decision replaces or contradicts (`CLAUDE.md:<n>` in the hook's list): **remove that line** (Edit it out of `CLAUDE.md`) **and write the decision as an nsit rule** with the full format below. Do not rewrite the line in place: a bare line such as "Local server: python3 -m http.server 8767" has no who, when or why, and the rule has all three. Lines the person did not touch stay exactly as they are; never tidy or move the others. Never copy a rule's text into `CLAUDE.md`; the only thing the plugin adds there is the one pointer line (below), once.
 
 ## Where does it apply?
 
@@ -71,6 +71,7 @@ Between two `---` lines. Only this YAML subset: `key: value`, lists written inli
 
 After the closing `---`:
 - One or two lines, at most 400 characters.
+- **Only the current decision.** Never quote or name the value it replaced ("this replaces 'all items'", "was port 8766"): the old value must not appear anywhere in the active instructions. The history is in the archive file or in git.
 - **A fact about the project, not an order**: "Merged migrations are never edited", not "NEVER EDIT MIGRATIONS".
 - **Ends with who said it, when, and why, in parentheses: `(<who> said this on <YYYY-MM-DD>: <reason>)`**, with the same date as `source.when`: `(the person said this on 2026-12-04: …)`, `(Anna from design, via the person, said this on 2026-12-04: …)`. Claude Code shows only the body in later sessions, so who said it and why must be there.
 - When a rule comes up later, cite it the way it reads: "you said this on 2026-12-04, because …" (or "Anna from design said, via you, …"), not "the project rule from 2026-12-04".
@@ -127,7 +128,7 @@ The hooks only state facts; you make the edit, the person accepts it. Act on the
 ## Never
 
 - Never put a secret in the file: tokens, keys, passwords, values from `config.json` or `.env`, even if the person pasted one right next to the decision. Describe it instead ("the bot token in config.json").
-- Never add more than one pointer line to `CLAUDE.md`. When you keep the first rule in a project, add this exact line at the end of `CLAUDE.md` (create the file if there is none) unless it is already there:
+- Never add more than one pointer line to `CLAUDE.md`. When you keep the first rule in a project, add this exact line as the new last line of `CLAUDE.md`, right after the old last line with no blank line before it, so the file grows by exactly one line (create the file if there is none), unless it is already there:
   ``Project decisions and lessons, each with why and where it came from: `.claude/rules/nsit-*.md`, and `.claude/nsit-moments/nsit-*.md` for ones tied to an action (kept by the never-say-it-twice plugin).``
 
 ## Propose it

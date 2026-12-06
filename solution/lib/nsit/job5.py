@@ -51,6 +51,12 @@ def _numbers(text: str) -> set:
     return found
 
 
+def _enough(shared: set, need: int) -> bool:
+    """Enough in common: `need` distinctive words, where a token with a digit (a port, a version, a count such as
+    `8766`) is specific enough to count twice."""
+    return sum(2 if re.search(r"\d", w) else 1 for w in shared) >= need
+
+
 def _same_target(a: dict, b: dict) -> bool:
     """Same `on` (and same enforce match), or the same `paths`."""
     if a.get("on") and a.get("on") == b.get("on"):
@@ -59,17 +65,17 @@ def _same_target(a: dict, b: dict) -> bool:
     return bool(a.get("paths")) and sorted(map(str, a.get("paths"))) == sorted(map(str, b.get("paths") or []))
 
 
-def candidates(proj: str, meta: dict, body: str, exclude: Optional[str] = None) -> List[dict]:
+def candidates(proj: str, meta: dict, body: str, exclude: Optional[str] = None, min_shared: int = 2) -> List[dict]:
     """Active rules that cover the same thing as (meta, body): same scope target, or at least two distinctive
     words in common. Each: id, scope, first line, whether it may contradict (a different number, or the opposite
     polarity)."""
-    want = decisions.topic_words(_text(meta, body))
+    want = decisions.topic_words(_text(meta, body), True)
     out = []
     for r in rules.list_rules(proj):
         if r.id == exclude or r.meta.get("status", "active") != "active":
             continue
-        shared = want & decisions.topic_words(_text(r.meta, r.body))
-        if len(shared) < 2 and not _same_target(meta, r.meta):
+        shared = want & decisions.topic_words(_text(r.meta, r.body), True)
+        if not _enough(shared, min_shared) and not _same_target(meta, r.meta):
             continue
         a, b = _core(body), _core(r.body)
         na, nb = _numbers(a), _numbers(b)
@@ -79,10 +85,10 @@ def candidates(proj: str, meta: dict, body: str, exclude: Optional[str] = None) 
     return out[:5]
 
 
-def claude_md_lines(proj: str, text: str) -> List[str]:
-    """`CLAUDE.md:<n>: <line>` for lines of the project's own instructions that share two distinctive words with
-    text (the plugin's pointer line never counts)."""
-    want = decisions.topic_words(text)
+def claude_md_lines(proj: str, text: str, min_shared: int = 2) -> List[str]:
+    """`CLAUDE.md:<n>: <line>` for lines of the project's own instructions that share two distinctive words
+    (stemmed: "failed" meets "failure") with text; the plugin's pointer line never counts."""
+    want = decisions.topic_words(text, True)
     out = []
     for rel in CLAUDE_FILES:
         try:
@@ -93,26 +99,29 @@ def claude_md_lines(proj: str, text: str) -> List[str]:
         for n, line in enumerate(lines, 1):
             if line.strip() == rules.POINTER or not line.strip() or line.lstrip().startswith("#"):
                 continue
-            if len(want & decisions.topic_words(line)) >= 2:
+            if _enough(want & decisions.topic_words(line, True), min_shared):
                 out.append("%s:%d: %s" % (rel, n, line.strip()[:160]))
     return out[:4]
 
 
-def describe(proj: str, meta: dict, body: str, exclude: Optional[str] = None, flag: bool = True) -> List[str]:
+def describe(proj: str, meta: dict, body: str, exclude: Optional[str] = None, flag: bool = True,
+             min_shared: int = 2) -> List[str]:
     secrets = redact.known_secrets(proj)
     lines = []
-    for c in candidates(proj, meta, body, exclude):
+    for c in candidates(proj, meta, body, exclude, min_shared):
         tag = " (may CONTRADICT this)" if flag and c["contradicts"] else ""
         lines.append("- %s [%s]%s: %s" % (c["id"], c["scope"], tag, c["first"]))
-    lines += ["- " + l for l in claude_md_lines(proj, _text(meta, body))]
+    lines += ["- " + l for l in claude_md_lines(proj, _text(meta, body), min_shared)]
     return [redact.redact(l, secrets) for l in lines]
 
 
 ADVICE = ("If one of these covers the same decision, edit THAT file (new body, quote, dates) and say you updated it; "
           "do not add a second file. If the new decision replaces it, write the new rule, then move the old one to "
           ".claude/nsit-archive/ with `status: superseded`, `superseded_by: <new rule id>` and `ended:` (`on`, "
-          "`reason`). For a CLAUDE.md line, edit or remove that line in place, never leave the old one next to the "
-          "new one.")
+          "`reason`). A CLAUDE.md line (`CLAUDE.md:<n>`) that the person's decision replaces has no who, when or why: "
+          "remove that line and write the decision as an nsit rule with the full format (why, source, scope), never "
+          "edit it in place and never leave the old one next to the new one. CLAUDE.md lines the person did not "
+          "touch stay as they are.")
 
 
 def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:

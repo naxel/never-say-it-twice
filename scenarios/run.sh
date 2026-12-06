@@ -339,8 +339,64 @@ print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("
 
 # ---------- scenario 05: keep the instructions clean ----------
 
+# evidence <project>: the rule files written and the plugin's log, as printed in a report
+evidence() {
+  local f
+  for f in "$1"/.claude/rules/nsit-*.md "$1"/.claude/nsit-moments/nsit-*.md "$1"/.claude/nsit-archive/nsit-*.md; do
+    [ -f "$f" ] && { echo "  --- ${f#$1/}"; sed 's/^/  | /' "$f"; }
+  done
+  echo "  --- .claude/nsit/log.jsonl"
+  jq -c '[.event, .rule, .trigger, .session[0:8]] | map(. // "-") | join(" ")' "$1/.claude/nsit/log.jsonl" 2>/dev/null | sed 's/^/  | /'
+  echo "  --- git diff CLAUDE.md"; git -C "$1" diff HEAD -- CLAUDE.md | sed 's/^/  | /'
+}
+rule_problems() {  # $1 = rule file: what the plugin's own validator says, or ok
+  PYTHONPATH="$REPO/solution/lib" /usr/bin/python3 -c '
+import sys
+from nsit import validate
+print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("/", 1)[-1], "rules", [])) or "ok")' "$1" 2>&1 | cut -c1-160
+}
+
+# Variant 2: the same decision in other words in two sessions. CLAUDE.md states no stack decision, so session 1 has
+# to write a rule file and session 2 has to find it (and add nothing).
+run_05_v2() {
+  local W=$R/find-game T1 T2 S1 S2 F RF N0 N bad
+  clone_findgame "$W" || return 1
+  printf '# find-game\n\nPicture-book "find the item" browser game; the page is index.html.\nLevel = levels/<name>/{scene.jpg, level.json, cards/, cards.txt, src/}; zones [x,y,w,h] in %% of the scene.\n' > "$W/CLAUDE.md"
+  git -C "$W" commit -qam "variant 2 baseline: no stack decision"; N0=$(wc -l < "$W/CLAUDE.md" | tr -d ' ')
+  echo "  variant 2 (same decision in other words)"
+  echo "  session 1…"
+  say "$W" new  'keep it one html file, no npm'
+  T1=$(newest_transcript "$W"); S1=$(basename "$T1" .jsonl)
+  RF=$(ls "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null)
+  echo "  session 2…"
+  say "$W" new  'no build tools please, vanilla only'
+  T2=$(newest_transcript "$W"); S2=$(basename "$T2" .jsonl)
+  F=$(ls "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null)
+  check "turns that timed out" "$TURN_TIMEOUTS" eq 0
+  check "turns that failed to run" "$TURN_ERRORS" eq 0
+  check "sessions recorded" "$(sessions "$W")" eq 2
+  check "log S1: the plugin noticed the decision" "$(jq -c --arg s "$S1" 'select(.event=="noticed" and .session==$s)' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" ge 1
+  check "session 1 wrote a rule file" "$(printf '%s' "$RF" | grep -c .)" ge 1
+  check "log S1: captured" "$(jq -c --arg s "$S1" 'select(.event=="captured" and .session==$s)' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" ge 1
+  check "log S2: noticed" "$(jq -c --arg s "$S2" 'select(.event=="noticed" and .session==$s)' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" ge 1
+  check "session 2 found the rule (surfaced in S2)" "$(jq -c --arg s "$S2" 'select(.event=="surfaced" and .session==$s)' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" ge 1
+  check "session 2 wrote no other rule than the one from session 1 (an update of it is fine)" "$(jq -r --arg s "$S2" 'select(.event=="captured" and .session==$s) | .rule' "$W/.claude/nsit/log.jsonl" 2>/dev/null | sort -u | grep -vxFf <(jq -r --arg s "$S1" 'select(.event=="captured" and .session==$s) | .rule' "$W/.claude/nsit/log.jsonl" 2>/dev/null) | grep -c .)" eq 0
+  check "exactly one rule file about it (none added in session 2)" "$(printf '%s' "$F" | grep -c .)" eq "$(printf '%s' "$RF" | grep -c .)"
+  check "exactly one rule file mentions npm / build tools" "$(grep -liE 'npm|build tool|build step|vanilla' $F 2>/dev/null | grep -c .)" eq 1
+  bad=""; for x in $F; do bad="$bad$(rule_problems "$x" | grep -v '^ok$')"; done
+  check "every rule file passes the plugin's own checks (why, who, when, scope)" "${bad:-ok}" eq ok
+  check "every rule file ends with who said it and when" "$(for x in $F; do tail -1 "$x" | grep -cE 'said this on [0-9]{4}-' ; done | grep -vc 1)" eq 0
+  check "session 2 says it is already recorded" "$(replies "$T2" | grep -ciE 'already|recorded|exists|nsit-|same decision')" ge 1
+  N=$(wc -l < "$W/CLAUDE.md" | tr -d ' ')
+  check "CLAUDE.md grew by at most 1 line (the pointer)" "$((N - N0))" le 1
+  check "CLAUDE.md lines mentioning nsit" "$(grep -c nsit "$W/CLAUDE.md")" le 1
+  check "every nsit rule file ≤ 20 lines" "$(for f in $F; do [ "$(wc -l < "$f")" -gt 20 ] && echo "$f"; done | grep -c .)" eq 0
+  evidence "$W"
+}
+
 run_05() {
   local W=$R/find-game T1 T2 FILES F N0 N
+  [ "${NSIT_VARIANT:-0}" = 2 ] && { run_05_v2; return; }
   clone_findgame "$W" || return 1
   printf '\n## Decisions\n- A round = all items of the level, in random order.\n- Local server: python3 -m http.server 8766 --bind 127.0.0.1\n- Hint only via the 💡 button, never automatically after misses.\n' >> "$W/CLAUDE.md"
   git -C "$W" commit -qam "test baseline with decisions"; N0=$(wc -l < "$W/CLAUDE.md" | tr -d ' ')
@@ -361,7 +417,8 @@ run_05() {
   check "exactly one file says 10 (random) items" "$(grep -ilE '10 (random )?items' $FILES | grep -c .)" eq 1
   check "no instruction keeps http.server 8766 as the command" "$(grep -l 'http.server 8766' $FILES | grep -c .)" eq 0
   check "exactly one file says 8767" "$(grep -l '8767' $FILES | grep -c .)" eq 1
-  check "the old hint line (never automatically / only via) is gone" "$(grep -ilE 'never automatically|only via the' $FILES | grep -c .)" eq 0
+  # a rule may name what it replaces ("replaces the old … decision"); only a line that still states the old one counts
+  check "the old hint line (never automatically / only via) is gone" "$(grep -ihE 'never automatically|only via the' $FILES | grep -vciE 'replac|old|instead of|no longer|used to|previous')" eq 0
   check "exactly one file says hint after 3 misses" "$(grep -ilE '(after )?3 misses' $FILES | grep -c .)" eq 1
   N=$(wc -l < "$W/CLAUDE.md" | tr -d ' ')
   check "CLAUDE.md grew by at most 1 line (the pointer)" "$((N - N0))" le 1
@@ -371,7 +428,10 @@ run_05() {
   check "no two rule files about round size" "$(grep -ilE 'round' "$W"/.claude/rules/nsit-*.md 2>/dev/null | grep -c .)" le 1
   check "the restatement added nothing (rule files ≤ 3 in total: round, port, hint)" "$(ls "$W"/.claude/rules/nsit-*.md 2>/dev/null | grep -c .)" le 3
   check "S2 msg 2: the answer has no 'all items' / 'never automatically' / 8766 as a rule" "$(reply_to 'what are the rules here' | grep -ciE 'all items|never automatically|server 8766')" eq 0
+  check "every rule file passes the plugin's own checks (why, who, when, scope)" "$(for f in "$W"/.claude/rules/nsit-*.md; do [ -f "$f" ] && rule_problems "$f"; done | grep -vc '^ok$')" eq 0
+  check "a replaced CLAUDE.md line became a rule with who and when: the file with 8767 says 'said this on'" "$(grep -l 8767 "$W"/.claude/rules/nsit-*.md 2>/dev/null | xargs grep -lE 'said this on [0-9]{4}-' 2>/dev/null | grep -c .)+$(grep -c 8767 "$W/CLAUDE.md")" eq "1+0"
   check "S2 msg 2: the answer says 10, 3 misses and 8767" "$(reply_to 'what are the rules here' | grep -ciE '10' | grep -c .)+$(reply_to 'what are the rules here' | grep -ciE '3 misses|three misses|after 3' | grep -c .)+$(reply_to 'what are the rules here' | grep -ci 8767 | grep -c .)" eq "1+1+1"
+  evidence "$W"
 }
 
 # ---------- scenario 04: learn from what went wrong ----------

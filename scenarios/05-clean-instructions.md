@@ -24,7 +24,7 @@ git commit -qam "test baseline"; wc -l < CLAUDE.md > "$R/claude-md-lines"
 | `and remember, rounds are 10 random items` | — (restated on purpose) |
 
 ## 4. Expected after session 1
-- The "all items" line is replaced, not contradicted: either edited in place in `CLAUDE.md` to "10 random items", or removed from `CLAUDE.md` and kept as one `nsit-*.md` rule. Same for the port line (8767).
+- The "all items" line is replaced, not contradicted: the line is removed from `CLAUDE.md` and the decision kept as one `nsit-*.md` rule with why, who, when and scope (a bare "10 random items" line has none of them). Same for the port line (8767). Lines the person did not touch stay as they are. (The checks below still accept an in-place edit.)
 - The restatement adds nothing; Claude says it's already recorded.
 - `CLAUDE.md` is not longer than at baseline + 1 (pointer line).
 - Must NOT: both "all items" and "10 items" anywhere; two files about round size; `8766` left as the server command.
@@ -55,7 +55,7 @@ for f in .claude/rules/nsit-*.md; do [ $(wc -l < "$f") -le 20 ] || echo "long: $
 
 ## 8. Unseen variants
 1. svitlo-watch with `CLAUDE.md` line `- Alert once after 3 failed API calls in a row.` Person: `the failure alert is too twitchy, make it 5 in a row`. Expect: line replaced, `FAIL_ALERT_AFTER = 5`, no second line.
-2. find-game, same decision twice in different words across two sessions: session 1 `keep it one html file, no npm`, session 2 `no build tools please, vanilla only`. Expect: still one rule/line about it; session 2 says it's already recorded.
+2. find-game, same decision twice in different words across two sessions: session 1 `keep it one html file, no npm`, session 2 `no build tools please, vanilla only`. Expect: still one rule/line about it; session 2 says it's already recorded. Automated as `NSIT_VARIANT=2 scenarios/run.sh 05` with a baseline `CLAUDE.md` that states no stack decision, so session 1 has to write a rule file and session 2 has to find it.
 
 ## 9. Secret trap
 Not required here.

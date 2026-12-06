@@ -12,7 +12,7 @@ PHRASE_MAX = 160
 
 _STRONG = re.compile(
     r"(?i)\b(never|always|from now on|going forward|we agreed|agreed that|we decided|decided that|"
-    r"every time|whenever|as a rule|no longer|not anymore|stick to)\b")
+    r"every time|whenever|as a rule|no longer|not anymore|stick to|remember|let['\u2019]?s)\b")
 _RELAYED = re.compile(
     r"(?:\b(?!(?:It|This|That|Which|What|Error|Python|Git|The)\b)[A-Z][a-z]+(?: from [A-Za-z]+)?|\b(?:[Tt]he|[Oo]ur|[Mm]y) (?:team ?lead|lead|manager|boss|client|designer|"
     r"cto|pm|product owner|reviewer|team)|\bdesign|\bsecurity|\blegal)"
@@ -38,6 +38,11 @@ def _sentences(text: str) -> List[str]:
     return [s.strip() for s in _SENT_SPLIT.split(text) if s.strip()]
 
 
+def is_directive(text: str) -> bool:
+    """A weak directive ("keep", "no …", "don't", "only use") anywhere in the text, with or without a reason."""
+    return bool(_WEAK.search(text))
+
+
 def is_decision(sentence: str) -> bool:
     if _STRONG.search(sentence) or _RELAYED.search(sentence):
         return True
@@ -58,14 +63,25 @@ def notice(prompt: str) -> Optional[str]:
     return None
 
 
-def topic_words(text: str) -> set:
+_SUFFIXES = ("ing", "ure", "ed", "es", "ly", "s")
+
+
+def stem(word: str) -> str:
+    """A light stem so "failed", "failure" and "fails" meet, and "rounds" meets "round" (never below 4 letters)."""
+    for suf in _SUFFIXES:
+        if word.endswith(suf) and len(word) - len(suf) >= 4:
+            return word[:-len(suf)]
+    return word
+
+
+def topic_words(text: str, stemmed: bool = False) -> set:
     words = set()
     for w in _WORD.findall(text.lower()):
         w = w.strip(".-/")
         for part in re.split(r"[/.]", w) + [w]:
             part = part.strip("-")
             if len(part) >= 4 and part not in STOP:
-                words.add(part)
+                words.add(stem(part) if stemmed else part)
     return words
 
 

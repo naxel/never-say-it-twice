@@ -254,6 +254,40 @@ class MomentOnABashEdit(Base):
             out = self.hook("pre_tool_use", fx)
             self.assertIn("nsit-zone-check", self.ctx(out), fx)
 
+
+    def bash(self, command, sid="00000000-0000-4000-8000-0000000000b1"):
+        inp = {"session_id": sid, "cwd": self.proj, "hook_event_name": "PreToolUse", "tool_name": "Bash",
+               "tool_input": {"command": command}}
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.proj)
+        r = subprocess.run([sys.executable, os.path.join(HOOKS, "pre_tool_use.py")], input=json.dumps(inp),
+                           capture_output=True, text=True, env=env, timeout=20)
+        self.assertEqual(r.stderr, "")
+        return self.ctx(json.loads(r.stdout) if r.stdout.strip() else None)
+
+    def test_reads_do_not_fire_or_use_up_the_once(self):
+        """Replayed from run-02-try1, all in one session: reads first, then the real edit."""
+        p = "levels/kitchen/level.json"
+        for read_cmd in ("cat %s" % p, "grep -n zones %s" % p, "git diff %s" % p,
+                         "python3 -c \"import json; print(json.load(open('%s')))\"" % p,
+                         "head -5 %s > /tmp/out.txt" % p, "cp %s /tmp/backup.json" % p):
+            self.assertEqual(self.bash(read_cmd), "", read_cmd)
+        self.assertEqual([e["event"] for e in store.read_log(self.proj)], [])
+        heredoc = "python3 - <<'E'\nimport json\np='%s'\nd=json.load(open(p))\nopen(p,'w').write(json.dumps(d))\nE" % p
+        self.assertIn("nsit-zone-check", self.bash(heredoc))
+        self.assertEqual(self.bash(heredoc), "")  # once per session
+        self.assertEqual([e["rule"] for e in store.read_log(self.proj)], ["nsit-zone-check"])
+
+    def test_every_way_of_writing_the_file_fires(self):
+        p = "levels/kitchen/level.json"
+        writes = ["sed -i '' 's/a/b/' %s" % p, "sed -i.bak s/a/b/ %s" % p, "perl -pi -e 's/a/b/' %s" % p,
+                  "echo x > %s" % p, "echo x >> %s" % p, "cat a | tee %s" % p, "tee -a %s < a" % p,
+                  "mv /tmp/new.json %s" % p, "cp /tmp/new.json %s" % p, "cd levels/kitchen && sed -i '' s/a/b/ level.json",
+                  "python3 -c \"import json; json.dump({}, open('%s', 'w'))\"" % p,
+                  "python3 -c \"import json; d=json.load(open('%s')); json.dump(d, fp)\"" % p,
+                  "python3 -c \"open('%s').write('x')\"" % p]
+        for i, cmd in enumerate(writes):
+            self.assertIn("nsit-zone-check", self.bash(cmd, sid="00000000-0000-4000-8000-%012d" % i), cmd)
+
     def test_once_per_session(self):
         self.assertIn("nsit-zone-check", self.ctx(self.hook("pre_tool_use", "pre_bash_sed")))
         self.assertEqual(self.ctx(self.hook("pre_tool_use", "pre_bash_sed")), "")
