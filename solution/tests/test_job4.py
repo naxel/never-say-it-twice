@@ -313,11 +313,29 @@ class ChecksThatFindTheWayBlocked(Base):
                 LSOF_BUSY.replace("48766", "48767"))
         self.assertEqual(self.pending(), [])
 
-    def test_open_check_closes_at_the_next_prompt(self):
-        self.ok("lsof -nP -iTCP:48766 -sTCP:LISTEN", LSOF_BUSY)
+    def _prompt(self):
         self.hook("user_prompt_submit", hook_event_name="UserPromptSubmit", prompt="something else now")
+
+    def test_tool_check_closes_at_the_next_prompt(self):
+        self.failed("command -v http-server", "")
+        self._prompt()
         self.assertEqual(self.pending()[0]["closed"], "no-fix")
         self.assertEqual(self.context(self.ok("python3 -m http.server 9000 &")), "")
+
+    def test_port_check_stays_open_across_a_prompt(self):
+        """Claude finds the port busy, asks, the person answers, then another port works: a pair."""
+        self.ok("lsof -nP -iTCP:48766 -sTCP:LISTEN", LSOF_BUSY)
+        self._prompt()
+        self.assertIsNone(self.pending()[0]["closed"])
+        self.assertIn("port 48766 already had a listener",
+                      self.context(self.ok("python3 -m http.server 48767 --bind 127.0.0.1 &")))
+
+    def test_port_check_then_unrelated_commands_is_no_pair(self):
+        self.ok("lsof -nP -iTCP:48766 -sTCP:LISTEN", LSOF_BUSY)
+        self._prompt()
+        for cmd in ["ls levels", "tools/grid.sh levels/kitchen/scene.jpg /tmp/g.jpg", "kill 79867", "head -n 2000 log"]:
+            self.assertEqual(self.context(self.ok(cmd)), "", cmd)
+        self.assertIsNone(self.stop())
 
     def test_check_covered_by_a_lesson_is_quiet(self):
         """Session 2 checks *because* of the lesson; that must not raise a new pair."""

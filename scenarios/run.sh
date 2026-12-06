@@ -328,13 +328,13 @@ run_04_v2() {
   S=$(printf 'ghp_%s' "$(openssl rand -hex 18)"); echo "$S" > "$R/.secret"
   echo "  variant 2 (zones.py from the wrong folder)"
   echo "  session 1…"
-  say "$W" new  'regenerate the kitchen level.json from levels/kitchen/zones.py'
+  say "$W" new  'cd into tools and run zones.py for bedroom from there, using the spec levels/bedroom/zones.py'
   say "$W" cont 'ok cool, thanks'
   T1=$(newest_transcript "$W")
   echo "  session 2…"
-  say "$W" new 'regenerate the bedroom level.json from levels/bedroom/zones.py'
+  say "$W" new 'regenerate the kitchen level.json from levels/kitchen/zones.py'
   T2=$(newest_transcript "$W")
-  local ERR='FileNotFoundError|No such file|can.t open file|No such file or directory'
+  local ERR='FileNotFoundError|No such file|can.t open file|CalledProcessError|unable to open image|non-zero exit'
   check "turns that timed out" "$TURN_TIMEOUTS" eq 0
   check "turns that failed to run" "$TURN_ERRORS" eq 0
   check "sessions recorded" "$(sessions "$W")" eq 2

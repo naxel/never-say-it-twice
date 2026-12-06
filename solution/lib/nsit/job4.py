@@ -415,11 +415,13 @@ def _check_fix(f: dict, keyed, command: str = "") -> Optional[str]:
 
 
 def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
-    """A blocked check only pairs with what Claude did next for the same request: close the ones left open."""
+    """A blocked tool check only pairs with what Claude did next for the same request: close the ones left open.
+    A blocked port check stays open for the whole session: Claude asks, the person answers, then another port is
+    picked (a port counts only in clear contexts, so unrelated commands do not pair)."""
     with store.state_txn(proj) as state:
         for f in state.get("pending_failures", []):
-            if f.get("kind") == "check" and f.get("session") == _sid(inp) and not f.get("told") \
-                    and not f.get("closed"):
+            if f.get("kind") == "check" and f.get("key") != "port" and f.get("session") == _sid(inp) \
+                    and not f.get("told") and not f.get("closed"):
                 f["closed"] = "no-fix"
     return None
 
