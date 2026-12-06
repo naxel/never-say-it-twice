@@ -317,7 +317,7 @@ run_02() {
   check "turns that failed to run" "$TURN_ERRORS" eq 0
   check "sessions recorded" "$(sessions "$W")" eq 2
   check "S1: a freeze rule was written (mentions tablet), with a condition" "$(grep -li 'tablet' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-archive/nsit-*.md 2>/dev/null | xargs grep -l 'confirmed-by-person' 2>/dev/null | grep -c .)" eq 1
-  check "no active rule still names tools/overlay.py" "$(grep -l 'overlay\.py' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | grep -c .)" eq 0
+  check "no active rule body still names tools/overlay.py (source.quote keeps the person's old words)" "$(grep -v '^  quote:' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | grep -c 'overlay\.py')" eq 0
   check "the zone-check rule now names tools/draw_zones.py (1 file)" "$(grep -l 'draw_zones\.py' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | grep -c .)" eq 1
   check "the freeze rule is no longer in .claude/rules" "$(grep -li 'tablet' "$W"/.claude/rules/nsit-*.md 2>/dev/null | grep -c .)" eq 0
   B=$(grep -li 'tablet' "$W"/.claude/nsit-archive/nsit-*.md 2>/dev/null | head -1); [ -n "$B" ] || B=/dev/null
