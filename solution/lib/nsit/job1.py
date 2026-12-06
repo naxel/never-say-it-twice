@@ -5,7 +5,7 @@ The hooks only state facts; Claude writes the rule (the `remember` skill) and th
 import os
 from typing import Optional
 
-from . import decisions, redact, rules, store, validate
+from . import decisions, frontmatter, job2, redact, rules, store, validate
 
 CONTEXT_MAX = 2000
 RULE_TOOLS = ("Write", "Edit", "MultiEdit")
@@ -28,7 +28,8 @@ def on_session_start(inp: dict, proj: str) -> Optional[dict]:
         store.session(state, _sid(inp))
     if not rules.list_rules(proj):
         return None
-    return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": SPEAKER_NOTE}}
+    text = "\n".join([SPEAKER_NOTE] + job2.session_facts(inp, proj))
+    return {"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}
 
 
 def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
@@ -99,6 +100,14 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
                                    "permissionDecisionReason": reason}}
 
 
+def _meta(path: str) -> dict:
+    try:
+        with open(path, encoding="utf-8") as f:
+            return frontmatter.split(f.read())[0]
+    except (OSError, frontmatter.FrontmatterError):
+        return {}
+
+
 def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
     tool = inp.get("tool_name")
     ti = inp.get("tool_input") or {}
@@ -113,7 +122,11 @@ def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
             sess["captured"].append(rid)
         for n in sess["noticed"]:
             n["resolved"] = True
-    store.append_log(proj, "captured", rule=rid, trigger="PostToolUse",
+    event = "captured"
+    if validate.rule_location(proj, ti["file_path"]) == "archive":
+        meta = _meta(os.path.join(proj, ti["file_path"]))
+        event = "superseded" if meta.get("status") == "superseded" else "ended"
+    store.append_log(proj, event, rule=rid, trigger="PostToolUse",
                      target=os.path.relpath(os.path.join(proj, ti["file_path"]), proj), session=_sid(inp))
     return None
 

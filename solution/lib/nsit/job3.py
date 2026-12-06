@@ -12,7 +12,7 @@ import re
 import shlex
 from typing import List, Optional
 
-from . import redact, rules, store
+from . import lifecycle, redact, rules, store
 
 ON_RE = re.compile(r"^\s*([A-Za-z]+)\((.*)\)\s*$")
 FILE_TOOLS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
@@ -138,7 +138,7 @@ def _mark(state: dict, sid: Optional[str], rid: str) -> bool:
 def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
     tool = inp.get("tool_name") or ""
     ti = inp.get("tool_input") or {}
-    active = [r for r in rules.list_rules(proj) if r.meta.get("status", "active") == "active"]
+    active = [r for r in rules.list_rules(proj) if lifecycle.live(r, proj)]
     hits = []  # (rule, target, surfaced key)
     for r in active:
         if r.meta.get("on") and not r.meta.get("enforce"):  # an enforced rule's `on` moment belongs to job 6

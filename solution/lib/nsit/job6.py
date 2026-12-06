@@ -8,7 +8,7 @@ import os
 import re
 from typing import List, Optional, Tuple
 
-from . import job3, job4, redact, rules, store
+from . import job3, job4, lifecycle, redact, rules, store
 
 DEFAULT_THRESHOLD = 2
 HISTORY_MAX = 10
@@ -32,7 +32,7 @@ def _hits(inp: dict, proj: str) -> List[Tuple[object, "re.Match"]]:
     out = []
     for r in rules.list_rules(proj):
         enf = r.meta.get("enforce")
-        if r.meta.get("status", "active") != "active" or not isinstance(enf, dict) or not r.meta.get("on"):
+        if not lifecycle.live(r, proj) or not isinstance(enf, dict) or not r.meta.get("on"):
             continue
         if not job3.on_matches(str(r.meta["on"]), "Bash", ti, proj):
             continue

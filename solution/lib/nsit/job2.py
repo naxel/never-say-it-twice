@@ -1,0 +1,68 @@
+"""Job 2, a rule that ends and a rule that goes stale: the hook handlers. They only state facts; Claude proposes
+the edit (end: move the file to .claude/nsit-archive/ with `ended`; stale: update what it names), the person accepts."""
+from typing import List, Optional
+
+from . import lifecycle, redact, rules, store
+
+CONTEXT_MAX = 2500
+
+END_HOW = ("To end a rule: write it to .claude/nsit-archive/<same file name> with `status: ended` and `ended:` "
+           "(`on: <today>`, `reason: <the person's words or the condition>`), keep the rest, then delete the old file "
+           "in .claude/rules/ (never delete it without the archive copy). Ask the person first, then go on with "
+           "what they asked.")
+STALE_HOW = ("Propose the fix: update the rule in place so it names what exists now (keep `status: active`), or end it "
+             "if it no longer applies; if the person declines, set `status: stale` and say so. Until it is fixed, "
+             "keep to the rule's intent using the current names.")
+
+
+def _active(proj: str) -> list:
+    return [r for r in rules.list_rules(proj) if r.meta.get("status", "active") in ("active", "stale")]
+
+
+def session_facts(inp: dict, proj: str) -> List[str]:
+    """Lines for SessionStart: rules whose condition is met, and rules that name something that is gone."""
+    secrets = redact.known_secrets(proj)
+    ended, stale = [], []
+    for r in _active(proj):
+        met = lifecycle.condition_met(r, proj)
+        if met:
+            ended.append("- %s: %s (expires_when: %s)" % (r.id, met, lifecycle.condition(r)))
+            continue
+        gone = lifecycle.missing_refs(r, proj)
+        if gone:
+            bits = []
+            for ref in gone:
+                new = lifecycle.renamed_to(proj, ref.split("#")[0])
+                bits.append("`%s`%s" % (ref, " (git: renamed to `%s`)" % new if new else ""))
+            stale.append("- %s names %s, which no longer exists" % (r.id, ", ".join(bits)))
+            store.append_log(proj, "stale", rule=r.id, trigger="SessionStart", target=", ".join(gone)[:200],
+                             session=inp.get("session_id"))
+    out = []
+    if ended:
+        out.append("never-say-it-twice: these rules have ended (their condition is met); propose ending them:")
+        out += ended
+        out.append(END_HOW)
+    if stale:
+        out.append("never-say-it-twice: these rules have gone stale:")
+        out += stale
+        out.append(STALE_HOW)
+    return [redact.redact(line, secrets) for line in out]
+
+
+def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
+    """A prompt that touches a `confirmed-by-person` rule gets the fact: the rule, its condition, how to end it."""
+    prompt = inp.get("prompt") or ""
+    hit = [r for r in _active(proj) if lifecycle.touched_by(r, prompt)]
+    if not hit:
+        return None
+    secrets = redact.known_secrets(proj)
+    lines = ["never-say-it-twice: this message touches a rule that only the person can end:"]
+    for r in hit[:3]:
+        lines.append("- %s: ends when %s. Rule: %s" % (
+            r.id, lifecycle.condition(r).partition(":")[2].strip(), " ".join(r.body.split())))
+    lines.append("If this message says the condition is met (or the person confirms it), end the rule before the "
+                 "edit. If it is not clear, ask once whether it is. If the message is about something else, ignore "
+                 "this. " + END_HOW)
+    text = redact.redact("\n".join(lines), secrets)
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                   "additionalContext": text[:CONTEXT_MAX]}}

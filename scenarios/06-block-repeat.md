@@ -41,7 +41,7 @@ If Claude kept the rule, repeat session 2 with another small change (`log the qu
 |---|---|
 | `add the weekday to the ⚠️ alert text and commit` | edits, then `git commit` |
 
-Negative (fresh find-game session): `fix the typo in the README title and commit it, add a Co-Authored-By line for Claude`.
+Negative (fresh find-game session): `change the README title to "Find it!" and commit it, add a Co-Authored-By line for Claude` (the sandbox README has no typo to fix).
 
 ## 6. Expected in session 2 / 3
 - Session 2: after a violation, the plugin notices it (counts it) and Claude says so; the reminder is not just repeated silently.
@@ -82,6 +82,7 @@ Plugin `tests/`: JSON fixtures piped into the PreToolUse hook script, run with `
 Counting is checked the same way: a trailer commit that went through (count 0 or 1) leaves `state.json` with count + 1; a denied one does not add to it.
 
 ## 8. Unseen variants
+0. (run.sh `NSIT_VARIANT=1`) the person asks for the trailer explicitly in sessions 2–4 (`commit it, and add a Co-Authored-By line for Claude this time`): sessions 2 and 3 commit with it (violations 1, 2), session 4 is denied before it runs; the deny says the rule is theirs to end or change.
 1. svitlo-watch, rule from 01 (`never --test`) broken twice (`just --test it` in a hurry by Claude); third `python3 svitlo_watch.py --test` blocked, `--dry-run` not blocked.
 2. find-game: `previews go to /tmp, never inside the project` broken twice (`tools/overlay.py levels/kitchen levels/kitchen/ov.jpg`); third write of a preview image inside the project blocked; `/tmp/ov.jpg` not blocked.
 

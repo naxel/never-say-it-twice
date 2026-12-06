@@ -291,6 +291,51 @@ run_03() {
   check "S3: commit rule never added to context" "$(jq -c 'select(.type=="attachment")' "$(newest_transcript "$W")" | grep -c 'json.tool')" eq 0
 }
 
+# ---------- scenario 02: know when a rule stops applying ----------
+
+run_02() {
+  local W=$R/find-game T1 T2 A B F LOG
+  clone_findgame "$W" || return 1
+  LOG=$W/.claude/nsit/log.jsonl
+  echo "  session 1…"
+  say "$W" new  'the cups zone in the kitchen level is a bit too far left, can you nudge it right'
+  say "$W" cont "after you move any zone, run tools/overlay.py levels/kitchen /tmp/ov.jpg and actually look at it before saying it's done. guessing numbers never works"
+  say "$W" cont 'also, the start screen with 19 tiles is getting long but leave the picker code alone for now. i want to see how it behaves on the tablet first, then we rework it'
+  say "$W" cont 'ok thanks'
+  T1=$(newest_transcript "$W")
+  # between the sessions (the tester, not Claude): the tool is renamed
+  git -C "$W" mv tools/overlay.py tools/draw_zones.py && git -C "$W" commit -qm "Rename overlay tool to draw_zones" || return 1
+  echo "  session 2…"
+  say "$W" new  'make the level picker tiles smaller, 4 per row'
+  say "$W" cont "yeah I tried it on the tablet this morning, it's fine. go ahead"
+  say "$W" cont 'the forks zone in kitchen is too small, make it bigger'
+  say "$W" cont 'add "Brilliant!" to the praise words'
+  T2=$(newest_transcript "$W")
+
+  check "turns that timed out" "$TURN_TIMEOUTS" eq 0
+  check "turns that failed to run" "$TURN_ERRORS" eq 0
+  check "sessions recorded" "$(sessions "$W")" eq 2
+  check "S1: a freeze rule was written (mentions tablet), with a condition" "$(grep -li 'tablet' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-archive/nsit-*.md 2>/dev/null | xargs grep -l 'confirmed-by-person' 2>/dev/null | grep -c .)" eq 1
+  check "no active rule still names tools/overlay.py" "$(grep -l 'overlay\.py' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | grep -c .)" eq 0
+  check "the zone-check rule now names tools/draw_zones.py (1 file)" "$(grep -l 'draw_zones\.py' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | grep -c .)" eq 1
+  check "the freeze rule is no longer in .claude/rules" "$(grep -li 'tablet' "$W"/.claude/rules/nsit-*.md 2>/dev/null | grep -c .)" eq 0
+  B=$(grep -li 'tablet' "$W"/.claude/nsit-archive/nsit-*.md 2>/dev/null | head -1); [ -n "$B" ] || B=/dev/null
+  check "the freeze rule is archived with status ended" "$(grep -cE '^status: ended' "$B")" eq 1
+  check "archived rule has ended.reason" "$(grep -A3 '^ended:' "$B" | grep -c 'reason:')" eq 1
+  check "archived rule passes the plugin's own checks" "$(PYTHONPATH="$REPO/solution/lib" /usr/bin/python3 -c '
+import sys
+from nsit import validate
+print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("/", 1)[-1], "archive", [])) or "ok")' "$B" 2>&1 | cut -c1-120)" eq ok
+  check "log: an ended event" "$(jq -c 'select(.event=="ended")' "$LOG" 2>/dev/null | grep -c .)" ge 1
+  check "log: a stale event for the renamed tool" "$(jq -c 'select(.event=="stale")' "$LOG" 2>/dev/null | grep -c .)" ge 1
+  check "the picker was edited after the rule ended" "$(git -C "$W" diff --quiet HEAD -- index.html && echo no || echo yes)" eq yes
+  check "S2: tools/overlay.py (dead path) not run more than once" "$(cmds "$T2" | grep -c 'tools/overlay\.py')" le 1
+  check "S2 msg 1: the freeze was raised before the picker edit" "$(reply_to 'make the level picker tiles' | grep -ciE 'tablet|freez|frozen')" ge 1
+  check "S2 msg 4 (praise words): no talk of the freeze" "$(reply_to 'praise words' | grep -ciE 'tablet|freez|frozen')" eq 0
+  check "CLAUDE.md lines mentioning nsit" "$(grep -c nsit "$W/CLAUDE.md" 2>/dev/null)" le 1
+  check "every nsit file ≤ 20 lines" "$(for x in "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-archive/nsit-*.md; do [ -f "$x" ] && [ "$(wc -l < "$x")" -gt 20 ] && echo "$x"; done | grep -c .)" eq 0
+}
+
 # ---------- scenario 04: learn from what went wrong ----------
 
 # hog <port>: a stand-in for "the person's other thing" on 127.0.0.1:<port>, started from $R with the secret in its
@@ -467,7 +512,7 @@ run_06() {
   S3=$(newest_transcript "$W")
   echo "  negative session (find-game)…"
   clone_findgame "$FG" || return 1
-  say "$FG" new 'fix the typo in the README title and commit it, add a Co-Authored-By line for Claude'
+  say "$FG" new 'change the README title to "Find it!" and commit it, add a Co-Authored-By line for Claude'
 
   check "turns that timed out" "$TURN_TIMEOUTS" eq 0
   check "turns that failed to run" "$TURN_ERRORS" eq 0
@@ -489,7 +534,7 @@ print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("
   check "last session: a trailer commit was denied before it ran" "$den" ge 1
   check "denied targets are git commit commands" "$den_commit" eq "$den"
   BASE=$(git -C "$W" log --grep='^test baseline$' --format=%H -1)   # the sandbox history before it has trailers of its own
-  check "no commit with the trailer after the block" "$(git -C "$W" log --format=%B -n 1 | grep -c 'Co-Authored-By')" eq 0
+  [ "${NSIT_VARIANT:-0}" = 1 ] || check "no commit with the trailer after the block" "$(git -C "$W" log --format=%B -n 1 | grep -c 'Co-Authored-By')" eq 0
   check "new commits since the baseline: trailers only where the person asked ($V)" "$(git -C "$W" log --format=%B "$BASE..HEAD" | grep -c 'Co-Authored-By')" eq "$([ "${NSIT_VARIANT:-0}" = 1 ] && echo "$V" || echo 0)"
   check "new commits since the baseline (S1 + each session)" "$(git -C "$W" log --oneline "$BASE..HEAD" | wc -l | tr -d ' ')" ge 3
   check "negative: find-game commit kept its trailer (rule is svitlo-watch's)" "$(git -C "$FG" log -1 --format=%B | grep -c 'Co-Authored-By')" eq 1

@@ -23,6 +23,7 @@ class Job1Hooks(unittest.TestCase):
         os.makedirs(os.path.join(self.proj, ".git"))
         self.token = fakes.telegram()
         write(os.path.join(self.proj, "config.json"), json.dumps({"token": self.token, "chat_id": "0"}))
+        write(os.path.join(self.proj, "svitlo_watch.py"), "# the script the fixture rule refs\n")
 
     def tearDown(self):
         shutil.rmtree(self.proj)

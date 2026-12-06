@@ -225,6 +225,8 @@ active ──(new decision on same topic)─► superseded  (+ superseded_by)
 | supersede | hook lists same-topic rules at capture | Claude | person | old moved to `.claude/nsit-archive/` with `superseded`, `superseded_by`; new rule; `superseded` event |
 | same topic again | hook lists same-topic rules at capture | Claude (update in place) | person | same file, new `updated` |
 
+**What the hooks do for ending and stale (job 2).** SessionStart checks the machine-checkable `expires_when` values and each rule's refs (`refs`, plus paths and scripts written in backticks in the body; globs, placeholders, absolute paths and `.`-folders are not refs), and tells Claude which rules have ended or gone stale (with `git`'s rename when it knows one; `stale` event). A prompt that touches a `confirmed-by-person` rule (two distinctive words in common with its condition and text, or one of its files named) gets the fact with the condition and how to end it; Claude decides whether the person confirmed it. A rule whose condition is met, or whose `status` is not `active`, never reminds or enforces, even before its file is moved. Limit: Claude Code itself still loads a `stale` file that stays in `.claude/rules/`, so the SessionStart text tells Claude to use the current names until the rule is fixed.
+
 Ended and superseded rules are **moved, not deleted**: the file goes from `.claude/rules/` to `.claude/nsit-archive/` (committed), keeping `paths`, `status`, `ended`/`superseded_by` and the reason. Claude Code only loads `.claude/rules/`, so an archived rule never reaches the model, whether or not it had `paths`; the judge and the hooks still read it. Only `.claude/rules/` files are `active` or `stale`; only archive files are `ended` or `superseded`.
 
 ## 6. Secrets
