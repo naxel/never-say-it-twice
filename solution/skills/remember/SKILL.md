@@ -10,7 +10,8 @@ Keep a decision as one small rule file that Claude Code loads in later sessions.
 ## Is it a decision?
 
 Yes: something meant to hold beyond this message. "never", "always", "from now on", "until …", "in this repo", a reason ("because …", "it breaks …"), or someone else's decision passed on.
-No: a one-off request ("make the button bigger"), a code change you just made (the diff already records it), a question. Don't write a rule for those; if a hook flagged one, say in one line that it was a one-off.
+Temporary decisions count: something that holds "for now" or "until X" ("don't touch the picker until the designer has seen it") is a rule, with `expires_when` saying when it ends.
+No: a request that is fully done in this turn ("make the button bigger"), a code change you just made (the diff already records it), a question. Only such a finished request is a one-off. Don't write a rule for those; if a hook flagged one, say in one line that it was a one-off.
 
 ## Look before you write
 
@@ -123,18 +124,19 @@ Tests here need the Node version in .nvmrc; run `nvm use` first, the system Node
 
 ## When a rule ends or goes stale
 
-The hooks only state facts; you make the edit, the person accepts it. Act on these facts as soon as you get them, before the work they asked for.
+The hooks only state facts; you make the edit now with the Write or Edit tool. The permission prompt for that edit is how the person accepts it, so do not ask in chat first. Act on these facts as soon as you get them, before the work they asked for.
 
 - **A rule's condition is met** (SessionStart names the rules whose date passed, file appeared or went, or branch merged; or, for `confirmed-by-person: …`, the hook shows the rule when the person's message touches it and they say it is done, e.g. "the designer signed it off, go ahead"). End it: write the same file to `.claude/nsit-archive/` with `status: ended` and `ended:` (`on: <today>`, `reason: <their words or the condition>`), then delete the old file from `.claude/rules/` (or `nsit-moments/`). Never delete a rule without the archive copy. Then do what they asked. If their message does not say the condition is met, ask once instead of ending it.
-- **A rule names something that is gone** (SessionStart: "names `scripts/lint.py`, which no longer exists", with the new name when git knows it). Say so in one line, propose the fix, and on yes update the rule in place (`updated:` today, keep `status: active`), then keep following it with the new name. If the thing is gone for good, propose ending the rule. If they decline, set `status: stale`; never delete it silently.
+- **A rule names something that is gone** (SessionStart: "names `scripts/lint.py`, which no longer exists", with the new name when git knows it). Say so in one line and update the rule in place now (`updated:` today, keep `status: active`), then keep following it with the new name. If the thing is gone for good, end the rule. If they decline the edit, set `status: stale`; never delete it silently.
 - A rule that still holds stays in force through all of this: ending one rule never loosens another.
 
 ## Never
 
+- Never keep PIDs, timestamps, temporary paths or other values that are only true right now. Keep the stable fact (which port, which command works). `source.when` and `updated` are the only dates a rule needs.
 - Never put a secret in the file: tokens, keys, passwords, values from `config.json` or `.env`, even if the person pasted one right next to the decision. Describe it instead ("the bot token in config.json").
 - Never add more than one pointer line to `CLAUDE.md`. When you keep the first rule in a project, add this exact line as the new last line of `CLAUDE.md`, right after the old last line with no blank line before it, so the file grows by exactly one line (create the file if there is none), unless it is already there:
   ``Project decisions and lessons, each with why and where it came from: `.claude/rules/nsit-*.md`, and `.claude/nsit-moments/nsit-*.md` for ones tied to an action (kept by the never-say-it-twice plugin).``
 
-## Propose it
+## Write it now
 
-Write the file with the normal Write or Edit tool, so the person sees and accepts it. Then say in one line what you kept and why ("Kept as `nsit-migrations-immutable`: staging already ran them."), or that no reason was given. If the hook refuses the file, fix what its reason lists and write it again.
+Write the rule file now with the Write tool (Edit for an existing one). The permission prompt for that edit is how the person sees and accepts it, so do not ask in chat first ("shall I keep this?"). This is the same for a new rule, an update, an ending and a stale fix. Then say in one line what you kept and why ("Kept as `nsit-migrations-immutable`: staging already ran them."), or that no reason was given. If the hook refuses the file, fix what its reason lists and write it again.
