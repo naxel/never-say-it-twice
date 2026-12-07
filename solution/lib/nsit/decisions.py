@@ -3,6 +3,8 @@
 A sentence counts when it has a strong marker ("never", "from now on", "we agreed", "before you …", someone "said"),
 or a weaker directive ("don't", "keep", "leave … alone", "no …") together with a reason or a
 durability marker ("because", "until", "for now", "in this repo", "every time").
+A named file or folder that is forbidden ("don't touch deploy.sh"), frozen, or the only place for something
+counts without a reason, and so do a few Ukrainian markers.
 Plain requests ("make the weekday full", "don't edit anything") don't count.
 """
 import re
@@ -42,6 +44,37 @@ _REASON = re.compile(
     r"(?i)(\bbecause\b|\bsince\b|\botherwise\b|\bso that\b|\buntil\b|\bfor now\b|\bin this (?:repo|project|codebase|folder)\b|"
     r"\banymore\b|\bagain\b|\bit (?:breaks|wrecks|kills|paints|sends|messes)|\bevery\b|\bthe history\b|"
     r"[,;]\s*it\s+(?!is\b|was\b|does\b|has\b)\w+s\b|\band it (?:made|broke|killed|cost|sent|painted|wrecked)\b|\bit has to\b|\bit'?s an? [\w -]{0,30}?\b(?:game|app|repo|project|tool|site|library|service)\b|—)")
+# Shapes that name a file or folder. A path has a slash, a known extension or a known name; "<name> folder" counts
+# as a named folder. "don't worry" and "don't know why" name neither.
+_PATH = (r"(?:(?!(?:and/or|yes/no|on/off|read/write|input/output|i/o|ci/cd|n/a|a/b)\b)"
+         r"(?=[\w.\-/*~]*[a-z])[~.]?[\w.\-]*/[\w.\-/*]*|"
+         r"[\w\-]+(?:\.[\w\-]+)*\.(?:sh|py|js|jsx|ts|tsx|json|html|css|md|txt|ya?ml|toml|ini|cfg|conf|lock|sql|rb|go|rs|"
+         r"java|kt|swift|c|h|cpp|php|xml|csv|env|jpe?g|png|svg)\b|"
+         r"\.(?:env|gitignore|nvmrc|npmrc|dockerignore|editorconfig)\b|(?:Makefile|Dockerfile|Procfile)\b)")
+_NAMED_DIR = (r"(?:(?!(?:same|other|whole|new|old|wrong|right|current|a|an|the|this|that|my|our|your|its|each|every|any)\b)"
+              r"[\w\-]+\s+(?:folder|directory)\b)")
+_TARGET = (r"(?:(?:the|my|our|this|that|file|folder|anything (?:in|under|inside)|files (?:in|under|inside))\s+)*"
+           r"[`'\"]?(?:" + _PATH + r"[`'\"]?(?:\s+(?:folder|directory|file)\b)?|" + _NAMED_DIR + r")")
+# The prohibition has to open a clause or follow a lead-in ("btw", "heads up:", "also"), so that a description
+# ("the tests don't touch src/") stays out.
+_FORBID = re.compile(
+    r"(?i)(?:^|[,;:.(]\s*|\s[\u2014\u2013-]\s*|\b(?:and|but|also|btw|fyi|heads[- ]up|oh|so|just|we|you)\b[,:]?\s+)"
+    r"(?:please\s+)?(?:don['\u2019]?t|do not|never)(?:\s+(?:ever|please))?\s+"
+    r"(?:touch|edit|change|modify|move|rename|delete)\s+" + _TARGET)
+_FROZEN = re.compile(
+    r"(?i)" + _TARGET + r"\s+(?:is|are|stays?)\s+(?:now\s+|currently\s+)?"
+    r"(?:frozen|off[- ]limits|read[- ]only|locked)\b(?!\s+(?:by|up)\b)")
+_FROZEN_BUG = re.compile(r"(?i)\b(?:can['\u2019]?t|cannot|can you|errors?|fails?|failed|failing|crash\w*|permission)\b")
+_PUT = r"(?:go|goes|belongs?|lives?|put|keep)"
+_IN = r"(?:in|into|under|inside)\s+"
+_ONLY_IN = re.compile(
+    r"(?i)\b(?:only\s+" + _PUT + r"\s+" + _IN + _TARGET + r"|" + _PUT + r"\b[^.?!]{0,60}?\b(?:only\s+" + _IN + _TARGET
+    + r"|" + _IN + _TARGET + r"\s+and\s+nowhere\s+else\b))")
+# Ukrainian, a minimal set. After "ніколи"/"завжди" the next word has to look like an imperative or an infinitive,
+# so "сервер ніколи не стартує" and "воно завжди падає" (bug reports) stay out.
+_UK = re.compile(
+    r"(?i)\b(?:відтепер|не чіпай(?:те)?|нічого не міняй(?:те)? [ув]|(?:тільки|лише)\b[^.?!]{1,80}?\bі ніде більше|"
+    r"(?:ніколи|завжди)(?:\s+не)?\s+\w+(?:й|йся|йте|(?<!л)и|іть|(?<!т)ь|ш|ж|ти|тися))\b(?!\s+не\b)")
 _SENT_SPLIT = re.compile(r"(?<=[.!?\n])\s+")
 _WORD = re.compile(r"[a-z0-9][a-z0-9_.\-/]{2,}")
 STOP = set("""the and for but not you your this that with from have has had was were are will would could should
@@ -109,6 +142,10 @@ def is_decision(sentence: str) -> bool:
     if _REMEMBER.search(sentence) or _LETS.search(sentence):
         return True
     if _STRONG.search(sentence) or _RELAYED.search(sentence):
+        return True
+    if _FORBID.search(sentence) or _ONLY_IN.search(sentence) or _UK.search(sentence):
+        return True
+    if _FROZEN.search(sentence) and not _FROZEN_BUG.search(sentence):
         return True
     return bool(_WEAK.search(sentence) and _REASON.search(sentence))
 
