@@ -81,7 +81,9 @@ def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
     lines = [
         'never-say-it-twice noticed what may be a lasting decision in this message: "%s"' % phrase,
         "Decisions are kept as .claude/rules/nsit-<slug>.md (or .claude/nsit-moments/ when tied to an action) with the `remember` skill (who, when, quote, why, "
-        "where it applies), written as a normal file edit the person accepts. A one-off request is not a decision.",
+        "where it applies). If it is one, write the rule file now with the Write tool (Edit for an existing one): the "
+        "permission prompt for that edit is how the person accepts it, so do not ask in chat first. Something that holds "
+        "\"for now\" or \"until X\" is a rule with `expires_when`; only a request fully done in this turn is a one-off.",
     ]
     same = touched or job5.describe(proj, {}, phrase, flag=False)
     if same:
@@ -174,11 +176,15 @@ def on_stop(inp: dict, proj: str) -> Optional[dict]:
     if pending:
         quoted = "; ".join('"%s"' % n["phrase"] for n in pending[:3])
         parts.append("earlier in this session the person said something that looks like a lasting decision, and no "
-                     "rule was written or updated for it: %s. If it is a decision worth keeping, propose the rule with "
-                     "the `remember` skill; if it was a one-off request, say so in one line." % quoted)
+                     "rule was written or updated for it: %s. If it holds beyond that turn (\"for now\" and \"until X\" too: "
+                     "a rule with `expires_when`), write the rule file now with the Write tool (Edit for an existing one), "
+                     "following the `remember` skill: the permission prompt for that edit is how the person accepts it, so "
+                     "do not ask in chat first. Only if the request was fully done in that turn is it a one-off: say so "
+                     "in one line." % quoted)
     if need_pointer:
-        parts.append("a rule was kept this session (%s) but CLAUDE.md does not have the pointer line yet. Propose "
-                     "adding this exact line as the new last line of CLAUDE.md, right after the old last line with no "
+        parts.append("a rule was kept this session (%s) but CLAUDE.md does not have the pointer line yet. With "
+                     "Edit or Write now (the permission prompt is how the person accepts it; do not ask in chat first), "
+                     "add this exact line as the new last line of CLAUDE.md, right after the old last line with no "
                      "blank line between (create the file if missing): %s"
                      % (", ".join(captured), rules.POINTER))
     store.append_log(proj, "reminded", trigger="Stop", session=_sid(inp))

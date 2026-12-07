@@ -296,8 +296,9 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
     store.append_log(proj, "denied", trigger="PreToolUse", target=job4._short(command, secrets),
                      session=inp.get("session_id"))
     reason = ("never-say-it-twice: this command was not run because it writes into %s from the shell (`%s`), where "
-              "the rule format check cannot see it. Propose the rule with the Write tool (Edit for an existing one) "
-              "through the `remember` skill, then run the rest of the command without that part. Reading rule files "
+              "the rule format check cannot see it. Write the rule now with the Write tool (Edit for an existing one), "
+              "following the `remember` skill (the permission prompt is how the person accepts it; do not ask in chat "
+              "first), then run the rest of the command without that part. Reading rule files "
               "(cat, grep, ls) is fine, and so is `mv` or `git mv` of a rule file into .claude/nsit-archive/."
               % (" or ".join(f + "/" for f in PROTECTED), found[:120]))
     return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",

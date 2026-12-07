@@ -10,11 +10,13 @@ CONTEXT_MAX = 2500
 
 END_HOW = ("To end a rule: write it to .claude/nsit-archive/<same file name> with `status: ended` and `ended:` "
            "(`on: <today>`, `reason: <the person's words or the condition>`), keep the rest, then delete the old file "
-           "in .claude/rules/ (never delete it without the archive copy). Ask the person first, then go on with "
+           "in .claude/rules/ (never delete it without the archive copy). Make these edits now with the Write tool: "
+           "the permission prompt for them is how the person accepts, so do not ask in chat first. Then go on with "
            "what they asked.")
-STALE_HOW = ("Propose the fix: update the rule in place so it names what exists now (keep `status: active`), or end it "
-             "if it no longer applies; if the person declines, set `status: stale` and say so. Until it is fixed, "
-             "keep to the rule's intent using the current names.")
+STALE_HOW = ("Fix it now with the Edit tool: update the rule in place so it names what exists now (keep `status: active`), "
+             "or end it if it no longer applies. The permission prompt for that edit is how the person accepts it, so do "
+             "not ask in chat first; if they decline, set `status: stale` and say so. Until it is fixed, keep to the "
+             "rule's intent using the current names.")
 
 
 def _active(proj: str) -> list:
@@ -47,7 +49,7 @@ def session_facts(inp: dict, proj: str) -> List[str]:
                                  session=inp.get("session_id"))
     out = []
     if ended:
-        out.append("never-say-it-twice: these rules have ended (their condition is met); propose ending them:")
+        out.append("never-say-it-twice: these rules have ended (their condition is met); end them now:")
         out += ended
         out.append(END_HOW)
     if stale:

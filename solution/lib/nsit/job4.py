@@ -386,9 +386,10 @@ def _pair_text(f: dict, rule_id: Optional[str]) -> str:
     lines = ["never-say-it-twice: earlier in this session `%s` %s (%s), and `%s` then worked."
              % (f["command"], what, f["error"], f["fixed_by"]),
              LESSON,
-             "If this is a lesson, propose it with the `remember` skill (source.kind failure: command, error, "
-             "fixed_by), stated as what to check or do first rather than only the value that happened to work. If "
-             "not, say in one line \"not a lesson for this project: <why>\". Either answer closes this; it will not "
+             "If this is a lesson, write the rule file now with the Write tool (Edit for an existing one), following "
+             "the `remember` skill (source.kind failure: command, error, fixed_by), stated as what to check or do first "
+             "rather than only the value that happened to work. The permission prompt for that edit is how the person "
+             "accepts it, so do not ask in chat first. If not, say in one line \"not a lesson for this project: <why>\". Either answer closes this; it will not "
              "come up again."]
     if rule_id:
         lines.append("Existing rule %s already covers this command: update it rather than adding a file." % rule_id)
@@ -546,6 +547,8 @@ def on_stop(inp: dict, proj: str) -> Optional[dict]:
     store.append_log(proj, "reminded", trigger="Stop", session=sid)
     return {"decision": "block", "reason": (
         "never-say-it-twice: this session something did not work and another way did, and nothing was decided "
-        "about it: %s. %s If it is a lesson, propose it with the `remember` skill (source.kind failure); if not, "
+        "about it: %s. %s If it is a lesson, write the rule file now with the Write tool (Edit for an existing "
+        "one), following the `remember` skill (source.kind failure): the permission prompt is how the person accepts "
+        "it, so do not ask in chat first. If not, "
         "say in one line \"not a lesson for this project: <why>\". Both are fine; this will not be asked again."
         % (pairs, LESSON))}
