@@ -6,7 +6,7 @@ import os
 import re
 from typing import Optional
 
-from . import decisions, frontmatter, job2, job5, redact, rules, store, validate
+from . import decisions, frontmatter, guard, job2, job5, redact, rules, store, validate
 
 CONTEXT_MAX = 2000
 RULE_TOOLS = ("Write", "Edit", "MultiEdit")
@@ -26,7 +26,7 @@ def on_session_start(inp: dict, proj: str) -> Optional[dict]:
     if not os.path.isdir(os.path.join(proj, ".claude")) and not os.path.isdir(os.path.join(proj, ".git")):
         return None  # not a project folder we should start writing into
     with store.state_txn(proj) as state:
-        store.session(state, _sid(inp))
+        guard.snapshot(proj, store.session(state, _sid(inp)))
     if not rules.list_rules(proj):
         return None
     text = "\n".join([SPEAKER_NOTE] + job2.session_facts(inp, proj))

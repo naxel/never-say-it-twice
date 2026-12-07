@@ -191,6 +191,8 @@ Two levels. **Project level** (`rules`, `pending_failures`) lasts across session
 - `sessions.<id>.surfaced`: rule ids already surfaced this session (`<id>@on` when shown at its `on` call), so each comes up once per channel.
 - `sessions.<id>.noticed`: decision-like phrases from this session's prompts (redacted, ≤ 160 chars). `resolved` when a rule is captured after it; `nudged` once the Stop hook has blocked for it (it blocks once per phrase).
 - `sessions.<id>.captured`: rule ids written this session.
+- `sessions.<id>.rules_at_start`: a 16-character digest of each nsit rule and moment file as the session began; `rules_blocked`: digests of the files the Stop hook has already blocked for. A file whose digest is not in `rules_at_start` changed during the session and is validated at Stop, however it was written; it blocks at most once per file.
+- **Shell writes.** PreToolUse denies a Bash command that writes into `.claude/rules/` or `.claude/nsit-moments/` (log event `denied`); reading, deleting, and moving a rule out to `.claude/nsit-archive/` are allowed.
 - Commands and errors are redacted (§6) before they are stored.
 - A version-1 file (one `session` plus `last_session`) is migrated on read: its session becomes the one entry in `sessions`.
 

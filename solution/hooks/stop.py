@@ -4,7 +4,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
-from nsit import hookio, job1, job4  # noqa: E402
+from nsit import guard, hookio, job1, job4  # noqa: E402
 
 if __name__ == "__main__":
-    hookio.run("Stop", hookio.chain(job1.on_stop, job4.on_stop))
+    hookio.run("Stop", hookio.chain(job1.on_stop, guard.on_stop, job4.on_stop))
