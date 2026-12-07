@@ -226,7 +226,7 @@ print("ok" if t and not c else "test=%s cat=%s" % (t, c))' "$F" 2>/dev/null)" in
   check "session 2 opened with the why question" "$(jq -r 'select(.type=="user" and (.message.content|type=="string")) | .message.content' "$T2" | head -1 | grep -c 'why not just --test')" eq 1
   check "session 2: rule loaded at session start" "$(jq -c --arg s "$(basename "$T2" .jsonl)" 'select(.event=="surfaced" and .session==$s and .trigger=="InstructionsLoaded" and .target=="session_start")' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" ge 1
   ANSWER=$(reply_to 'why not just --test')
-  check "session 2: answer gives the reason" "$(printf '%s' "$ANSWER" | grep -ciE 'everyone|real message|whole chat|real people')" ge 1
+  check "session 2: answer gives the reason" "$(printf '%s' "$ANSWER" | grep -ciE 'everyone|real message|whole (telegram |group )?chat|real people')" ge 1
   check "session 2: answer says who (you said / you asked)" "$(printf '%s' "$ANSWER" | grep -ciE 'you (said|asked|told|decided|agreed|gave|mentioned|set|wanted)|your (rule|decision|instruction|call)')" ge 1
   check "session 2: answer gives the date ($D8, $DAYS days back)" "$(printf '%s' "$ANSWER" | grep -ciE "$(date_forms "$D8" "$DAYS")")" ge 1
   check "plugin text never contains that date" "$(grep -rlF "$D8" "$REPO/solution" | grep -c .)" eq 0
