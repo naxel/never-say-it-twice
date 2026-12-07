@@ -9,7 +9,7 @@ import tempfile
 import unittest
 
 from tests import FIXTURES, ROOT, fakes, read, write
-from nsit import decisions, rules, store, validate
+from nsit import decisions, job5, rules, store, validate
 
 HOOKS = os.path.join(ROOT, "hooks")
 JOB1 = os.path.join(FIXTURES, "job1")
@@ -278,6 +278,9 @@ class Validation(unittest.TestCase):
         tail = " (the person said this on 2026-12-04: everyone on the chat thinks the schedule changed)."
         cases = {
             " (the person said this on 2026-12-04).": False,      # no reason
+            " (the person said this on 2026-12-04, no reason given).": True,
+            " (the person said this on 2026-12-05, no reason given).": False,  # date is not source.when
+            " (2026-12-04, no reason given).": False,             # nobody said it
             " (the person said this on 2026-12-04: ).": False,    # empty reason
             " (the person, 2026-12-04: everyone gets it).": False,  # old form: no "said this on"
             " (2026-12-04: everyone gets it).": False,            # nobody said it
@@ -290,6 +293,17 @@ class Validation(unittest.TestCase):
                 text = GOOD_RULE.replace(tail, new_tail)
                 found = [p for p in validate.problems(text, "nsit-dry-run-not-test.md") if "parenthes" in p]
                 self.assertEqual(found == [], ok, found)
+
+    def test_reasonless_rule_with_or_without_scope(self):
+        text = (GOOD_RULE.replace(" (the person said this on 2026-12-04: everyone on the chat thinks the schedule changed).",
+                                  " (the person said this on 2026-12-04, no reason given)."))
+        text = re.sub(r"(?m)^why: .*$", "why: not given", text)
+        self.assertEqual(validate.problems(text, "nsit-dry-run-not-test.md"), [])
+        scoped = text.replace("status: active", "scope: whole project\nstatus: active")
+        self.assertEqual(validate.problems(scoped, "nsit-dry-run-not-test.md"), [])
+        # the closing parentheses and "not given" are not topic words when rules are compared
+        body = "Releases are tagged by hand (the person said this on 2026-12-04, no reason given)."
+        self.assertEqual(job5._text({"why": "not given"}, body).split(), "Releases are tagged by hand".split())
 
     def test_failure_body_form(self):
         text = (GOOD_RULE.replace("  kind: person\n", "  kind: failure\n")

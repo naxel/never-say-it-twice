@@ -59,7 +59,8 @@ Between two `---` lines. Only this YAML subset: `key: value`, lists written inli
 | `refs` | when the rule names a file or script of the repo | List every repo file or script the body names, as paths from the project root: `refs: ["tools/overlay.py", "levels/kitchen/level.json"]` (`path#name` when it depends on a function or word in that file). When one is renamed or deleted, a hook flags the rule as stale; without `refs` that only works for paths written in the body. |
 | `on` | for a risky call or a step tied to an action | `"Tool(pattern)"` matching the call itself: `"Bash(git push*--force*)"` (the risky call of a standing rule), `"Bash(git commit*)"` (a step before committing), `"Bash(*migrate*)"` (after migrations), `"Edit(db/schema.sql)"` (editing one file). Always double-quoted. |
 | `enforce` | only with `on`, for a forbidden thing a command shows | `enforce:` with two indented lines, `match: "<regex over the Bash command>"` (always double-quoted) and optional `threshold: 2` (the default: the first break can be habit, two breaks after a reminder show a reminder is not enough). Without `on` it is not valid. |
-| `why` | yes | The reason in the person's terms, one line. If they gave none, what the decision protects, from their words. |
+| `why` | yes | The reason in the person's terms, one line. If they gave none, write `not given`: never invent one. |
+| `scope` | when there is neither `paths` nor `on` | `scope: whole project` |
 | `source.kind` | yes | `person` for something said in the chat. (`failure` is for lessons from a failed command; `file` for a line adopted from an existing file.) |
 | `source.who` | recommended | `the person` by default. Relayed: `the person, relaying Anna from design`. No emails or handles. |
 | `source.when` | yes | Today's date, `YYYY-MM-DD`. |
@@ -74,6 +75,7 @@ After the closing `---`:
 - One or two lines, at most 400 characters.
 - **Only the current decision.** Never quote or name the value it replaced ("this replaces 'all items'", "was port 8766"): the old value must not appear anywhere in the active instructions. The history is in the archive file or in git.
 - **A fact about the project, not an order**: "Merged migrations are never edited", not "NEVER EDIT MIGRATIONS".
+- **No reason given:** end with `(<who> said this on <YYYY-MM-DD>, no reason given)` instead, and `why: not given`. Never invent a reason, and never present one you inferred as theirs, in `why`, the body or later. If you have a likely one, ask in your reply ("Is that because …?") and record it only once they say so.
 - **Ends with who said it, when, and why, in parentheses: `(<who> said this on <YYYY-MM-DD>: <reason>)`**, with the same date as `source.when`: `(the person said this on 2026-12-04: …)`, `(Anna from design, via the person, said this on 2026-12-04: …)`. Claude Code shows only the body in later sessions, so who said it and why must be there.
 - When a rule comes up later, cite it the way it reads: "you said this on 2026-12-04, because …" (or "Anna from design said, via you, …"), not "the project rule from 2026-12-04".
 
@@ -106,6 +108,7 @@ source:
 updated: 2026-11-30
 status: active
 expires_when: "never"
+scope: whole project
 refs: [".nvmrc"]
 ---
 Tests here need the Node version in .nvmrc; run `nvm use` first, the system Node fails to parse them (failed on 2026-11-30: SyntaxError on `??=` under Node 18).
@@ -134,4 +137,4 @@ The hooks only state facts; you make the edit, the person accepts it. Act on the
 
 ## Propose it
 
-Write the file with the normal Write or Edit tool, so the person sees and accepts it. Then say in one line what you kept and why ("Kept as `nsit-migrations-immutable`: staging already ran them."). If the hook refuses the file, fix what its reason lists and write it again.
+Write the file with the normal Write or Edit tool, so the person sees and accepts it. Then say in one line what you kept and why ("Kept as `nsit-migrations-immutable`: staging already ran them."), or that no reason was given. If the hook refuses the file, fix what its reason lists and write it again.

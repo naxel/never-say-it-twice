@@ -11,8 +11,9 @@ EXPIRES_RE = re.compile(r"^(never|date: \d{4}-\d{2}-\d{2}|branch-merged: \S+|fil
                         r"confirmed-by-person: \S.*)$")
 ON_RE = re.compile(r"^[A-Za-z]+\(.+\)$")
 # Body ends with "(<who> said this on <YYYY-MM-DD>: <reason>)" (who may contain commas), or for a failure
-# "(failed on <YYYY-MM-DD>: <reason>)". Written as speech so a later session cites who said it.
-SAID_TAIL_RE = re.compile(r"\(([^()]*\S) said this on (\d{4}-\d{2}-\d{2}): ([^()]*\w[^()]*)\)\.?\s*$")
+# "(failed on <YYYY-MM-DD>: <reason>)". Written as speech so a later session cites who said it. When no reason was
+# given it ends "(<who> said this on <YYYY-MM-DD>, no reason given)".
+SAID_TAIL_RE = re.compile(r"\(([^()]*\S) said this on (\d{4}-\d{2}-\d{2})(?:: [^()]*\w[^()]*|, no reason given)\)\.?\s*$")
 FAILED_TAIL_RE = re.compile(r"\((failed) on (\d{4}-\d{2}-\d{2}): ([^()]*\w[^()]*)\)\.?\s*$")
 KINDS = ("person", "failure", "file")
 ACTIVE = ("active", "stale")
@@ -140,7 +141,8 @@ def problems(text: str, file_name: str, location: str = "rules", secrets=()) -> 
             want = "(failed on %s: <reason>)" % date
         else:
             m = SAID_TAIL_RE.search(body.strip())
-            want = "(<who> said this on %s: <reason>), e.g. (the person said this on %s: …)" % (date, date)
+            want = ("(<who> said this on %s: <reason>), e.g. (the person said this on %s: …), or when no reason was "
+                    "given (<who> said this on %s, no reason given)" % (date, date, date))
         if not m:
             out.append("the body must end with who said it, when and why, in parentheses: " + want)
         elif when and m.group(2) != when:

@@ -26,7 +26,7 @@ def _scope(meta: dict) -> str:
     return "; ".join(bits) or "whole project"
 
 
-_TAIL = re.compile(r"\s*\([^()]*\b(?:said this|failed) on \d{4}-\d{2}-\d{2}:[^()]*\)\.?\s*$")
+_TAIL = re.compile(r"\s*\([^()]*\b(?:said this|failed) on \d{4}-\d{2}-\d{2}(?::|, no reason given)[^()]*\)\.?\s*$")
 
 
 def _core(body: str) -> str:
@@ -35,7 +35,8 @@ def _core(body: str) -> str:
 
 
 def _text(meta: dict, body: str) -> str:
-    return " ".join([_core(body), str(meta.get("why") or ""), " ".join(map(str, meta.get("paths") or [])),
+    why = str(meta.get("why") or "")
+    return " ".join([_core(body), "" if why == "not given" else why, " ".join(map(str, meta.get("paths") or [])),
                      " ".join(map(str, meta.get("refs") or [])), str(meta.get("on") or "")])
 
 

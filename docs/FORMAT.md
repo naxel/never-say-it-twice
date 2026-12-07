@@ -21,7 +21,7 @@ Where a rule lives decides when Claude sees it. Split by **what the decision is*
 | Kind of decision | Fields | Lives in | Claude sees it |
 |---|---|---|---|
 | About specific files ("in cards.txt…") | `paths` | `.claude/rules/` | when a matching file is read (Claude Code), or named by a Bash command or Write/Edit (PreToolUse) |
-| Standing, whole project ("never use --test", "we don't do X here") | neither | `.claude/rules/` | every session, from the start, so "why?" can be answered cold |
+| Standing, whole project ("never use --test", "we don't do X here") | neither (`scope: whole project`) | `.claude/rules/` | every session, from the start, so "why?" can be answered cold |
 | Standing, with a risky call | `on` (later `enforce`), no `paths` | `.claude/rules/` | every session **and** again at the matching call (PreToolUse reminds; with `enforce`, denies past the threshold). `on` matches the risky call itself, e.g. `"Bash(*--test*)"`, not every command that names the file |
 | A step tied to an action ("before you commit, run the linter") | `on`, no `paths` | `.claude/nsit-moments/` | only at the matching call (PreToolUse); Claude Code never loads that folder |
 
@@ -36,7 +36,8 @@ The guard checks that a rule in `.claude/nsit-moments/` has `on` and no `paths`.
 | Field | Type | Req. | Example | Job | Meaning |
 |---|---|---|---|---|---|
 | `paths` | list of globs | opt. | `["levels/**/cards.txt"]` | 3 | Where it applies. The **only** field Claude Code reads (loads the rule when a matching file is read). Absent = whole project, loaded every session. A Bash command naming a matching file gets the rule from PreToolUse instead (native loading fires only on Read). |
-| `why` | string, 1 line | **req.** | `--test sends a real message to everyone on the chat.` | 1 | The reason, in the person's terms. |
+| `why` | string, 1 line | **req.** | `--test sends a real message to everyone on the chat.` | 1 | The reason, in the person's terms, or `not given` when they gave none. Never an inferred one. |
+| `scope` | `whole project` | when no `paths` and no `on` | `whole project` | 3 | Says outright that the rule applies everywhere. For readers: the hooks don't depend on it, and a rule without it is still valid. |
 | `source.who` | string | opt. | `the person, relaying the team lead` | 1 | Who said it. Default `the person`. For `failure`, omit (the command is the source). |
 | `source.kind` | `person` \| `failure` \| `file` | **req.** | `person` | 1, 4 | Who/what it came from. `file` = adopted from an existing line (e.g. `CLAUDE.md`). |
 | `source.when` | `YYYY-MM-DD` | **req.** | `2026-12-04` | 1 | When it was said / failed / adopted. |
@@ -70,7 +71,7 @@ A hook that finds a condition met does not edit the rule: it tells Claude the co
 
 One or two lines, ≤ 400 chars, **stated as a fact about the project, not an order** ("`--test` sends a real message…", not "NEVER run --test"). Hook-injected imperatives can look like prompt injection; facts with a source don't.
 
-Claude Code strips the frontmatter before a rule reaches the model (probe, 2026-12-04), so the body **ends with who said it, when, and why, in parentheses**: `(<who> said this on <source.when>: <reason>)`, or `(failed on <source.when>: <reason>)` for `kind: failure`. Written as speech, so a later session cites it the same way ("you said this on 2026-12-04"), not as an anonymous "rule from 2026-12-04". The frontmatter stays the full structured record for hooks and the judge. The guard checks that the body ends that way, with the `source.when` date and a non-empty reason.
+Claude Code strips the frontmatter before a rule reaches the model (probe, 2026-12-04), so the body **ends with who said it, when, and why, in parentheses**: `(<who> said this on <source.when>: <reason>)`, or `(failed on <source.when>: <reason>)` for `kind: failure`. Written as speech, so a later session cites it the same way ("you said this on 2026-12-04"), not as an anonymous "rule from 2026-12-04". The frontmatter stays the full structured record for hooks and the judge. When no reason was given, `why` is `not given` and the body ends `(<who> said this on <source.when>, no reason given)`. A reason Claude only inferred is never written down as theirs; Claude may ask about it in its reply. The guard checks that the body ends one of these ways, with the `source.when` date and either a non-empty reason or `no reason given`.
 
 ### Examples
 
@@ -86,6 +87,7 @@ source:
 updated: 2026-12-04
 status: active
 expires_when: "never"
+scope: whole project
 refs: ["svitlo_watch.py"]
 ---
 Changes to svitlo_watch.py are checked with `--dry-run` or `--selftest`; `--test` messages real people (the person said this on 2026-12-04: everyone on the chat thinks the schedule changed).
@@ -243,7 +245,7 @@ A redacted value becomes `[redacted]` and logs a `redacted` event. If a quote or
 
 | What | Limit |
 |---|---|
-| rule file | ≤ 20 lines incl. frontmatter; body ≤ 2 lines, ≤ 400 chars, ends with `(<who> said this on <source.when>: <reason>)` |
+| rule file | ≤ 20 lines incl. frontmatter; body ≤ 2 lines, ≤ 400 chars, ends with `(<who> said this on <source.when>: <reason>)` or `(…, no reason given)` |
 | active rules per project | ≤ 30; above that, Claude is told to merge or end the least-surfaced |
 | rules surfaced per hook call | ≤ 5, most specific `paths` first |
 | `additionalContext` per hook call | ≤ 2,000 chars (well under the 10,000 cap) |
