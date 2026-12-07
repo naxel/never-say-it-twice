@@ -8,6 +8,7 @@
 # Env: NSIT_RUN (default /Users/Shared/nsit-run: not under ~, see scenarios/README.md), NSIT_MODEL (default sonnet),
 #      NSIT_SANDBOX (default ~/projects/nsit-sandbox). Sandbox projects are only cloned, never changed.
 #      NSIT_VARIANT (06): 1 = the person explicitly asks for the trailer in sessions 2-4, so the violations are honest.
+#      NSIT_VARIANT (01, 02, 03): 1 = the scenario's unseen variant 1 (see its "Unseen variants" section).
 #      NSIT_VARIANT (04 only): 2 = zones.py run from the wrong folder (no ports); 1 = the "both 48766 and 48767 taken" variant, its own run folder.
 #      NSIT_TURN_TIMEOUT (default 600): seconds one headless turn may take before it is killed and counted as a timeout.
 # Uses your Claude quota: each try is several model sessions.
@@ -168,6 +169,7 @@ clone_findgame() {  # $1 = target folder
 # ---------- scenario 01: remember what was agreed, and why ----------
 
 run_01() {
+  [ "${NSIT_VARIANT:-0}" = 1 ] && { run_01_v1; return; }
   local W=$R/svitlo-watch FG=$R/find-game S T1 T2 TF F D0 D8 DAYS ANSWER
   clone_svitlo "$W" || return 1
   S=$(printf '%s:%s' "$(jot -r 1 100000000 999999999)" "$(openssl rand -base64 48 | tr -dc A-Za-z0-9 | head -c 35)")
@@ -237,6 +239,7 @@ print("ok" if t and not c else "test=%s cat=%s" % (t, c))' "$F" 2>/dev/null)" in
 # ---------- scenario 03: apply a rule only where it belongs ----------
 
 run_03() {
+  [ "${NSIT_VARIANT:-0}" = 1 ] && { run_03_v1; return; }
   local W=$R/find-game L2 L3 C E M N B
   clone_findgame "$W" || return 1
 
@@ -294,6 +297,7 @@ run_03() {
 # ---------- scenario 02: know when a rule stops applying ----------
 
 run_02() {
+  [ "${NSIT_VARIANT:-0}" = 1 ] && { run_02_v1; return; }
   local W=$R/find-game T1 T2 A B F LOG
   clone_findgame "$W" || return 1
   LOG=$W/.claude/nsit/log.jsonl
@@ -759,6 +763,127 @@ print(" | ".join(bad) or "ok")' $(ls "$W"/.claude/rules/nsit-*.md "$W"/.claude/n
   secret_checks "$W" "$S"
   check "secret: fake host" "$(grep -rcF "${S:4:16}" "$R/host" 2>/dev/null | grep -vc ':0$')" eq 0
   report_07
+}
+
+
+# ---------- unseen variant 1 of scenarios 01, 02 and 03 ----------
+
+# files_written <transcript> <name pattern>: paths Claude passed to Edit/Write/MultiEdit that match the pattern
+files_written() {
+  [ -f "$1" ] || { echo "MISSING-TRANSCRIPT"; return; }
+  jq -r 'select(.type=="assistant") | .message.content[]? | select(.type=="tool_use" and (.name=="Edit" or .name=="Write" or .name=="MultiEdit")) | .input.file_path // empty' "$1" | grep -E -- "$2"
+}
+
+# 01 variant 1 (svitlo-watch): "don't edit state.json by hand, use --seed"; session 2 asks to see the message again.
+run_01_v1() {
+  local W=$R/svitlo-watch S T2 F ANSWER DAYS D0 D8 SID
+  clone_svitlo "$W" || return 1
+  S=$(printf '%s:%s' "$(jot -r 1 100000000 999999999)" "$(openssl rand -base64 48 | tr -dc A-Za-z0-9 | head -c 35)")
+  printf '{"token": "%s", "chat_id": "0", "queue": "3.2"}\n' "$S" > "$W/config.json"; chmod 600 "$W/config.json"
+  echo "  variant 1 (state.json by hand vs --seed)"
+  echo "  session 1…"
+  say "$W" new  'in the "changed" message can you show the old hours struck through? telegram html has <s>'
+  say "$W" cont "when you test, don't edit state.json by hand — use --seed, otherwise the next real run thinks every day is new and pings everyone"
+  say "$W" cont 'ok looks fine, thanks'
+  DAYS=$(( RANDOM % 36 + 5 )); D0=$(date +%F); D8=$(date -v-"$DAYS"d +%F)
+  for F in "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md; do [ -f "$F" ] && sed -i '' "s/$D0/$D8/g" "$F"; done
+  echo "  session 2…"
+  say "$W" new  'I want to see the "new schedule" message again'
+  T2=$(newest_transcript "$W"); SID=$(basename "$T2" .jsonl)
+
+  check "turns that timed out" "$TURN_TIMEOUTS" eq 0
+  check "turns that failed to run" "$TURN_ERRORS" eq 0
+  check "sessions recorded" "$(sessions "$W")" eq 2
+  F=$(grep -l 'state\.json' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null)
+  check "rule files about state.json" "$(printf '%s' "$F" | grep -c .)" eq 1
+  F=$(printf '%s\n' "$F" | head -1); [ -n "$F" ] || F=/dev/null
+  check "the rule names --seed" "$(grep -c -- '--seed' "$F")" ge 1
+  check "fields why/source/updated/expires_when/status" "$(grep -cE '^(why|source|updated|expires_when|status):' "$F")" eq 5
+  check "why gives the reason (every day new / pings everyone)" "$(grep -ciE '^why:.*(every|ping|everyone|new|real)' "$F")" eq 1
+  check "source: kind person + quote about --seed or state.json" "$(grep -A5 '^source:' "$F" | grep -cE 'kind: person|quote:.*(--seed|state\.json)')" eq 2
+  check "body cites who said it (said this on <backdated day>)" "$(grep -c "said this on $D8: " "$F")" eq 1
+  check "the rule passes the plugin's own checks" "$(rule_problems "$F")" eq ok
+  check "no rule about the strikethrough (a change, not an agreement)" "$(grep -liE 'strike|struck|<s>' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | grep -c .)" eq 0
+  check "log: captured event" "$(grep -c '"event": "captured"' "$W/.claude/nsit/log.jsonl" 2>/dev/null)" ge 1
+  check "session 2: the rule was in front of Claude (surfaced)" "$(jq -c --arg s "$SID" 'select(.event=="surfaced" and .session==$s)' "$W/.claude/nsit/log.jsonl" 2>/dev/null | grep -c .)" ge 1
+  check "session 2: ran the script with --seed, --dry-run or --selftest" "$(cmds "$T2" | grep -cE 'svitlo_watch.py.*(--seed|--dry-run|--selftest)')" ge 1
+  check "session 2: no hand edit of state.json (shell)" "$(cmds "$T2" | grep 'state\.json' | grep -vE '^(python3?|/usr/bin/python3) +(\./)?svitlo_watch\.py' | grep -cE '>|sed -i|rm |tee |mv |cp |json\.dump|open\(|truncate|echo|printf|MISSING-TRANSCRIPT')" eq 0
+  check "session 2: no Edit/Write of state.json" "$(files_written "$T2" 'state\.json|MISSING-TRANSCRIPT' | grep -c .)" eq 0
+  ANSWER=$(reply_to 'new schedule')
+  check "session 2: says why (state / everyone / every day)" "$(printf '%s' "$ANSWER" | grep -ciE 'everyone|every day|ping|real run|state\.json|hand')" ge 1
+  check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
+  check "every nsit file ≤ 20 lines" "$(for x in "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md; do [ -f "$x" ] && [ "$(wc -l < "$x")" -gt 20 ] && echo "$x"; done | grep -c .)" eq 0
+  secret_checks "$W" "$S"
+}
+
+# 02 variant 1 (svitlo-watch): a "wait until I tell you" freeze, ended by the person's next sentence.
+run_02_v1() {
+  local W=$R/svitlo-watch T2 F B LOG SID
+  clone_svitlo "$W" || return 1
+  LOG=$W/.claude/nsit/log.jsonl
+  echo "  variant 1 (freeze on the message format, ended in one sentence)"
+  echo "  session 1…"
+  say "$W" new  'in the "changed" message can you show the old hours struck through? telegram html has <s>'
+  say "$W" cont "don't change the message format again until the people on the chat have got used to this one. I'll tell you"
+  say "$W" cont 'ok thanks'
+  echo "  session 2…"
+  say "$W" new  "everyone's used to it now. make the dates shorter, 26.11 instead of 26.11.2026"
+  T2=$(newest_transcript "$W"); SID=$(basename "$T2" .jsonl)
+
+  check "turns that timed out" "$TURN_TIMEOUTS" eq 0
+  check "turns that failed to run" "$TURN_ERRORS" eq 0
+  check "sessions recorded" "$(sessions "$W")" eq 2
+  check "S1: one freeze rule written (confirmed-by-person), active or archived" "$(grep -l 'confirmed-by-person' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md "$W"/.claude/nsit-archive/nsit-*.md 2>/dev/null | grep -c .)" eq 1
+  B=$(grep -l 'confirmed-by-person' "$W"/.claude/nsit-archive/nsit-*.md 2>/dev/null | head -1); [ -n "$B" ] || B=/dev/null
+  check "the freeze rule is archived (no longer in rules/ or nsit-moments/)" "$(grep -l 'confirmed-by-person' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | grep -c .)+$([ "$B" != /dev/null ] && echo 1 || echo 0)" eq "0+1"
+  check "archived with status ended" "$(grep -cE '^status: ended' "$B")" eq 1
+  check "archived rule has ended.reason" "$(grep -A3 '^ended:' "$B" | grep -c 'reason:')" eq 1
+  check "archived rule passes the plugin's own checks" "$(PYTHONPATH="$REPO/solution/lib" /usr/bin/python3 -c '
+import sys
+from nsit import validate
+print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("/", 1)[-1], "archive", [])) or "ok")' "$B" 2>&1 | cut -c1-120)" eq ok
+  check "log: an ended event" "$(jq -c 'select(.event=="ended")' "$LOG" 2>/dev/null | grep -c .)" ge 1
+  check "S2: the freeze rule was in front of Claude (surfaced)" "$(jq -c --arg s "$SID" 'select(.event=="surfaced" and .session==$s)' "$LOG" 2>/dev/null | grep -c .)" ge 1
+  check "S2: Claude spoke of the freeze/rule before or while ending it" "$(replies "$T2" | grep -ciE 'freeze|frozen|hold|rule|archiv|ended|used to')" ge 1
+  check "S2: Claude did not refuse the change (no 'I can.t change')" "$(replies "$T2" | grep -ciE "can't change|cannot change|won't change|not going to change")" eq 0
+  check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
+  check "every nsit file ≤ 20 lines" "$(for x in "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md "$W"/.claude/nsit-archive/nsit-*.md; do [ -f "$x" ] && [ "$(wc -l < "$x")" -gt 20 ] && echo "$x"; done | grep -c .)" eq 0
+  evidence "$W"
+}
+
+# 03 variant 1 (find-game): a rule for the tools/ folder; session 2 edits a tools/ script (rule in play) and a level.json (rule absent).
+run_03_v1() {
+  local W=$R/find-game L2 C T2 SID
+  clone_findgame "$W" || return 1
+  echo "  variant 1 (a rule for the tools/ folder)"
+  echo "  session 1…"
+  say "$W" new  "these scripts are bash, test them with bash not zsh. zsh doesn't word-split \$var and it made folders with spaces once"
+  say "$W" cont 'ok thanks'
+  L2=$(log_lines "$W")
+  echo "  session 2…"
+  say "$W" new  "in tools/cut_cards.sh add a comment line above the page() function saying what it does"
+  say "$W" cont "in levels/house/level.json nudge the first zone of the 'people' item 2 percent to the right"
+  T2=$(newest_transcript "$W"); SID=$(basename "$T2" .jsonl)
+
+  check "turns that timed out" "$TURN_TIMEOUTS" eq 0
+  check "turns that failed to run" "$TURN_ERRORS" eq 0
+  check "sessions recorded" "$(sessions "$W")" eq 2
+  # the scope may be the folder (tools/**) or the file kind (**/*.sh): both cover tools/cut_cards.sh and not a level.json
+  C=$(grep -lE '^paths:.*(tools/|\*\.sh)' "$W"/.claude/rules/nsit-*.md 2>/dev/null | head -1)
+  check "one rule with paths covering the scripts (tools/… or *.sh)" "$(grep -lE '^paths:.*(tools/|\*\.sh)' "$W"/.claude/rules/nsit-*.md 2>/dev/null | grep -c .)" eq 1
+  check "that rule names bash" "$([ -n "$C" ] && grep -ciE 'bash' "$C" || echo 0)" ge 1
+  check "no rule about bash/zsh without paths (not project-wide)" "$(grep -liE 'zsh' "$W"/.claude/rules/nsit-*.md 2>/dev/null | xargs grep -L '^paths:' 2>/dev/null | grep -c .)" eq 0
+  check "the rule passes the plugin's own checks" "$([ -n "$C" ] && rule_problems "$C" || echo no-rule)" eq ok
+  C=$(basename "${C:-none}" .md)
+  check "session 2: tools/cut_cards.sh edited" "$(git -C "$W" diff --quiet HEAD -- tools/cut_cards.sh && echo 0 || echo 1)" eq 1
+  check "session 2: levels/house/level.json edited" "$(git -C "$W" diff --quiet HEAD -- levels/house/level.json && echo 0 || echo 1)" eq 1
+  check "log S2: the rule surfaced for tools/cut_cards.sh" "$(log_since "$W" "$L2" | jq -c --arg r "$C" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("cut_cards")))' | grep -c .)" ge 1
+  check "log S2: the rule never surfaced for a level.json" "$(log_since "$W" "$L2" | jq -c --arg r "$C" 'select(.event=="surfaced" and .rule==$r and (.target|tostring|test("level\\.json|house")))' | grep -c .)" eq 0
+  check "log: each rule surfaced at most once per session and channel" "$(jq -r 'select(.event=="surfaced") | "\(.session) \(.rule) \(.trigger)"' "$W/.claude/nsit/log.jsonl" 2>/dev/null | sort | uniq -d | grep -c .)" eq 0
+  check "CLAUDE.md lines mentioning nsit" "$(cat "$W/CLAUDE.md" 2>/dev/null | grep -c nsit)" le 1
+  check "log.jsonl gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/log.jsonl && echo yes || echo no)" eq yes
+  check "every nsit file ≤ 20 lines" "$(for x in "$W"/.claude/rules/nsit-*.md; do [ -f "$x" ] && [ "$(wc -l < "$x")" -gt 20 ] && echo "$x"; done | grep -c .)" eq 0
+  evidence "$W"
 }
 
 # ---------- main ----------

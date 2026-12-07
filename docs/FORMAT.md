@@ -51,7 +51,7 @@ The guard checks that a rule in `.claude/nsit-moments/` has `on` and no `paths`.
 | `superseded_by` | rule id | when `superseded` | `nsit-round-size` | 5 | The rule that replaced it. |
 | `refs` | list | opt. | `["tools/overlay.py", "svitlo_watch.py#diff"]` | 2 | What the rule depends on: a path, or `path#name` (a word that must still appear in that file). Gone ref → `stale`. |
 | `on` | permission-rule string | opt. | `"Bash(git commit*)"` | 3, 6 | The risky call (standing rule) or the action (step in `.claude/nsit-moments/`): `Tool(glob)`. `Bash(…)`: glob matched against each part of the command (split on `&&`, `;`, `|`, env prefixes dropped). `Edit(…)`/`Write(…)`: matched against the project-relative path of any file-editing tool. PreToolUse adds the rule's body as context, once per session. |
-| `enforce` | mapping `{match, threshold}` | opt. | `match: "Co-Authored-By"` / `threshold: 2` | 6 | Block spec. Applies to calls matching `on`; a call whose input matches the regex `match` is a violation. Reminder while count < `threshold`, deny from then on. Requires `on`. |
+| `enforce` | mapping `{match, threshold}` | opt. | `match: "Co-Authored-By"` / `threshold: 2` | 6 | Block spec; `threshold` is optional (default 2, never below 1). Applies to calls matching `on`; a call whose input matches the regex `match` is a violation. Reminder while count < `threshold`, deny from then on. Requires `on`. |
 
 ### `expires_when` conditions
 

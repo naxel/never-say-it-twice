@@ -122,8 +122,9 @@ def problems(text: str, file_name: str, location: str = "rules", secrets=()) -> 
                 re.compile(enf["match"])
             except re.error as e:
                 out.append("`enforce.match` is not a valid regex: %s" % e)
-            if not isinstance(enf.get("threshold"), int) or enf["threshold"] < 1:
-                out.append("`enforce.threshold` must be a whole number ≥ 1")
+            t = enf.get("threshold", 2)  # optional: absent means the default, 2
+            if isinstance(t, bool) or not isinstance(t, int) or t < 1:
+                out.append("`enforce.threshold` must be a whole number ≥ 1 (or left out: the default is 2)")
 
     lines = [ln for ln in body.splitlines() if ln.strip()]
     if not lines:

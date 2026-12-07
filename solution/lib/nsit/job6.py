@@ -84,7 +84,7 @@ def on_pre_tool(inp: dict, proj: str) -> Optional[dict]:
                   "it on purpose, tell them the rule is theirs to end or change if they have changed their mind "
                   "(%s): say so and it is archived or edited, then the command goes through."
                   % (r.id, count, _source(r, secrets), redact.redact(" ".join(r.body.split()), secrets),
-                     redact.redact(str(r.meta.get("why") or ""), secrets), m.group(0),
+                     redact.redact(str(r.meta.get("why") or ""), secrets).rstrip(" ."), m.group(0),
                      os.path.relpath(r.path, proj)))
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": reason}}

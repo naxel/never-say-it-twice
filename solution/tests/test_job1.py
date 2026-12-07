@@ -249,6 +249,14 @@ class Validation(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(validate.problems(read(os.path.join(FIXTURES, "rules", name)), name, where), [])
 
+    def test_enforce_threshold_is_optional_but_never_below_one(self):
+        rule = read(os.path.join(FIXTURES, "rules", "nsit-no-coauthor.md"))
+        self.assertIn("  threshold: 2\n", rule)
+        self.assertEqual(validate.problems(rule.replace("  threshold: 2\n", ""), "nsit-no-coauthor.md", "rules"), [])
+        for bad in ("0", "-1", "two", "true"):
+            found = validate.problems(rule.replace("threshold: 2", "threshold: " + bad), "nsit-no-coauthor.md", "rules")
+            self.assertTrue(any("enforce.threshold" in p for p in found), bad)
+
     def test_where_a_rule_lives(self):
         moment = read(os.path.join(FIXTURES, "rules", "nsit-no-coauthor.md"))
         # a standing decision may carry `on` in .claude/rules/ (loaded every session, checked again at the call)

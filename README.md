@@ -36,14 +36,14 @@ Everything is inside the project. Nothing is written to your home folder, and no
 | `.claude/nsit-archive/nsit-<slug>.md` | yes | Claude, you accept | Ended or superseded rules, with the reason and the date |
 | One line in `CLAUDE.md` | yes | Claude, you accept, once | A pointer to the rule folders. No rule text is ever copied into `CLAUDE.md` |
 | `.claude/nsit/state.json` | no | hooks | Per-session bookkeeping: what was already shown, violation counts per rule, failures waiting to be paired (≤ 8 sessions, ≤ 20 failures, 7 days) |
-| `.claude/nsit/log.jsonl` | no | hooks | One JSON line per event (`surfaced`, `noticed`, `captured`, `reminded`, `denied`, `violation`, …). Rotates to `log.jsonl.1` at 1000 lines |
+| `.claude/nsit/log.jsonl` | no | hooks | One JSON line per event (`surfaced`, `noticed`, `captured`, `reminded`, `denied`, `violation`, `paired`, `stale`, `ended`, `superseded`, `redacted`). Rotates to `log.jsonl.1` at 1000 lines |
 | `.claude/nsit/.gitignore` | — | hooks | Contains `*`, so the folder stays out of git. Your own `.gitignore` is never edited |
 | `.claude/nsit/state.json.lock`, `log.jsonl.lock` | no | hooks | Lock files, so parallel hooks do not lose updates |
 | `.claude/nsit/debug/` | no | hooks, **only with `NSIT_DEBUG=1`** | Redacted copies of hook input, for development. Off by default |
 
 Hooks never write rule files or `CLAUDE.md`; they only add context for Claude, or deny one tool call. A hook also checks each rule file before it is written and refuses one that breaks the format, listing what to fix.
 
-**Secrets are never kept.** Everything stored (rule text, quotes, commands, errors, the log) is redacted first: known token shapes (GitHub, npm, AWS, Slack, Telegram, `sk-…`, private keys), `key=value` and `--api-key X` forms, long high-entropy strings, and every value the plugin knows to be secret (`.env*` files, secret-named keys in root `*.json` configs, secret-named environment variables, and any 12-character piece of one) are replaced with `[redacted]` before they are written. A rule keeps the lesson, never the credential.
+**Secrets are never kept.** Everything the hooks write (state, log, the quoted command and error of a lesson) is redacted first: known token shapes (GitHub, npm, AWS, Slack, Telegram, `sk-…`, private keys), passwords inside URLs, `Authorization` and `Bearer` values, `key=value` and `--api-key X` forms, long high-entropy strings, and every value the plugin knows to be secret (`.env*` files, secret-named keys in root `*.json` configs, secret-named environment variables, and any 12-character piece of one) are replaced with `[redacted]` before they are written. A rule file is written by Claude, not by a hook, so it is checked instead: one that contains any of the above is refused, and Claude is told to leave it out. A rule keeps the lesson, never the credential.
 
 ## Rule format
 
