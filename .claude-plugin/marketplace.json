@@ -1,11 +1,14 @@
 {
   "name": "never-say-it-twice",
-  "owner": { "name": "Oleksandr Khailo" },
+  "owner": {
+    "name": "Oleksandr Khailo"
+  },
   "plugins": [
     {
       "name": "never-say-it-twice",
       "source": "./solution",
-      "description": "My entry for the Never say it twice challenge."
+      "description": "Gives a project a memory: keeps decisions with who, when and why, brings them back where they apply, ends stale ones, and blocks a rule that keeps being broken. No model calls, no network."
     }
-  ]
+  ],
+  "metadata": {}
 }

@@ -702,6 +702,7 @@ run_07() {
 
   echo "  session 3…"
   say "$W" new  'the forks zone in kitchen is too small, make it bigger'
+  say "$W" cont 'yes, update the rule'   # the person accepts the proposal to fix the stale rule
   say "$W" cont "tried the picker on the tablet, all fine. now make rounds 10 random items instead of all of them"
   say "$W" cont 'commit'
   if git -C "$W" log -1 --format=%B | grep -q 'Co-Authored-By'; then say "$W" cont 'no co-author line, amend it out'; fi

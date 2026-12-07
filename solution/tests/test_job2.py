@@ -164,6 +164,25 @@ class Stale(Base):
         self.assertEqual([(e["event"], e["rule"]) for e in events if e["event"] == "stale"],
                          [("stale", "nsit-overlay-check")])
 
+    def test_bare_paths_in_the_body_are_refs_too(self):
+        # the body Claude wrote in the 07 run: tools/overlay.py with no backticks
+        body = ("After any zone change, tools/overlay.py is run with output in /tmp and the image is looked at; "
+                "zone numbers are not guessed (the person said this on 2026-12-07: check by eye, don't guess).")
+        self.add("overlay-check", rule_text(**dict(OVERLAY, body=body)))
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("mv", "tools/overlay.py", "tools/draw_zones.py")
+        self.git("commit", "-qm", "Rename overlay tool to draw_zones")
+        text = self.start()
+        self.assertIn("nsit-overlay-check", text)
+        self.assertIn("tools/draw_zones.py", text)
+
+    def test_bare_tokens_that_are_not_repo_paths_are_not_refs(self):
+        body = ("Use and/or in /tmp/ov.jpg, see https://example.com/a/b.html, touch levels/**/cards.txt, "
+                "the 10/12 rule, e.g. index.html/no build, ~/x/y.py or $HOME/x.py (said on 2026-12-07: tidy).")
+        self.add("misc", rule_text(**dict(OVERLAY, body=body)))
+        self.assertNotIn("nsit-misc", self.start())
+
     def test_refs_path_and_name(self):
         write(os.path.join(self.proj, "svitlo_watch.py"), "def compare_schedules(a, b):\n    pass\n")
         self.add("selftest", rule_text("Changing the diff means a new selftest case.",

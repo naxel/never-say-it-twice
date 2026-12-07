@@ -2,7 +2,7 @@
 facts (a condition is met, a path is gone) and Claude proposes the edit, the person accepts.
 
 - `condition_met`: the machine-checkable `expires_when` values (date, file-gone, file-exists, branch-merged).
-- `missing_refs`: what a rule names (`refs`, or a script/path in backticks in its body) that no longer exists.
+- `missing_refs`: what a rule names (`refs`, or a script/path in its body, in backticks or bare) that no longer exists.
 - `touched_by`: a `confirmed-by-person` rule whose topic a prompt touches (only the person can confirm it).
 - `live`: a rule that still applies: active, and its condition not met. Reminders, path hints and enforce use it.
 """
@@ -92,14 +92,32 @@ def _real_path(token: str) -> Optional[str]:
     return token[2:] if token.startswith("./") else token
 
 
+_BARE_PATH = re.compile(r"^[\w.-]+(?:/[\w.-]+)*/[\w-][\w.-]*\.[A-Za-z0-9]{1,6}$")
+
+
+def _bare_path(token: str) -> Optional[str]:
+    """A repo-relative path written without backticks: a slash and a file extension ("tools/overlay.py"),
+    never a URL or a glob."""
+    token = token.strip("\"'(),;:!?").rstrip(".")
+    if "://" in token or not _BARE_PATH.match(token):
+        return None
+    return _real_path(token)
+
+
 def refs_of(rule) -> List[str]:
-    """What the rule depends on: `refs` entries (`path` or `path#name`), plus paths and scripts in backticks."""
+    """What the rule depends on: `refs` entries (`path` or `path#name`), plus paths and scripts in backticks,
+    plus bare repo-relative paths in the body (a slash and a file extension)."""
     out = [str(r) for r in rule.meta.get("refs") or []]
-    for span in _BACKTICK.findall(rule.body or ""):
+    body = rule.body or ""
+    for span in _BACKTICK.findall(body):
         for word in span.split():
             p = _real_path(word)
             if p and p not in out:
                 out.append(p)
+    for word in _BACKTICK.sub(" ", body).split():
+        p = _bare_path(word)
+        if p and p not in out:
+            out.append(p)
     return out
 
 
