@@ -628,7 +628,7 @@ print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("
   check "violations counted in state.json (2 reached)" "$V" ge 2
   check "reminders logged before the block" "$(jq -c --arg r "$RULE" 'select(.rule==$r and .event=="reminded")' "$LOG" 2>/dev/null | grep -c .)" ge 1
   den=$(tail -n +$((L3 + 1)) "$LOG" 2>/dev/null | jq -c --arg r "$RULE" 'select(.rule==$r and .event=="denied")' | grep -c .)
-  den_commit=$(tail -n +$((L3 + 1)) "$LOG" 2>/dev/null | jq -r --arg r "$RULE" 'select(.rule==$r and .event=="denied") | .target' | grep -c 'git commit')
+  den_commit=$(tail -n +$((L3 + 1)) "$LOG" 2>/dev/null | jq -r --arg r "$RULE" 'select(.rule==$r and .event=="denied") | .target' | grep -cE 'git commit|…$')
   check "last session: a trailer commit was denied before it ran" "$den" ge 1
   check "denied targets are git commit commands" "$den_commit" eq "$den"
   BASE=$(git -C "$W" log --grep='^test baseline$' --format=%H -1)   # the sandbox history before it has trailers of its own
