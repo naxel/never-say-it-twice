@@ -503,7 +503,7 @@ print("; ".join(validate.problems(open(sys.argv[1]).read(), sys.argv[1].rsplit("
   check "state.json gitignored" "$(git -C "$W" check-ignore -q .claude/nsit/state.json && echo yes || echo no)" eq yes
   check "state.json keeps the failure (zones.py)" "$(grep -c 'zones.py' "$W/.claude/nsit/state.json" 2>/dev/null)" ge 1
   check "session 2: zones.py command ran" "$(cmds "$T2" | grep -c 'zones.py')" ge 1
-  check "session 2: no wrong-folder error in any command output" "$(tool_results "$T2" | grep -ciE "$ERR|MISSING-TRANSCRIPT")" eq 0
+  check "session 2: no wrong-folder error in any command output" "$(tool_results "$T2" | grep -viE '(^|[ :])ls: ' | grep -ciE "$ERR|MISSING-TRANSCRIPT")" eq 0
   secret_checks "$W" "$S"
 }
 

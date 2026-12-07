@@ -26,6 +26,11 @@ _CHANGE = re.compile(
     r"(?i)\b(?:make it|set it|change it|bump \S+ to|use \S*\d\S*|"
     r"bring (?:it |them )?back|no more|instead|only|from now on|no longer|not anymore)\b")
 _KEEP_NO = re.compile(r"(?i)\bkeep it\b[^.?!]*\bno\s+\w+")
+# A prohibition that opens the message ("no build tools please, vanilla only"), not an answer ("no, the cat …",
+# "no I meant …"): the person restates a restriction in new words, so it is a decision even when it shares no word
+# with the instruction it restates.
+_NO_LEAD = re.compile(
+    r"(?i)^\s*no\s+(?!i\b|it\b|the\b|that\b|this\b|not\b|my\b|we\b|you\b|more\b)\w+[^.?!]*\b(?:only|please)\b")
 _RELAYED = re.compile(
     r"(?:\b(?!(?:It|This|That|Which|What|Error|Python|Git|The)\b)[A-Z][a-z]+(?: from [A-Za-z]+)?|\b(?:[Tt]he|[Oo]ur|[Mm]y) (?:team ?lead|lead|manager|boss|client|designer|"
     r"cto|pm|product owner|reviewer|team)|\bdesign|\bsecurity|\blegal)"
@@ -63,6 +68,8 @@ def change_signal(text: str) -> int:
 def is_decision(sentence: str) -> bool:
     if "?" in sentence:  # a question is not a decision
         return False
+    if _NO_LEAD.search(sentence):
+        return True
     if _REMEMBER.search(sentence) or _LETS.search(sentence):
         return True
     if _STRONG.search(sentence) or _RELAYED.search(sentence):

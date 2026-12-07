@@ -15,7 +15,25 @@ from nsit import job1
 
 FIND_NEUTRAL, FIND_REAL, SVITLO = "find-game-neutral.md", "find-game-real.md", "svitlo-watch.md"
 FIND = (FIND_NEUTRAL, FIND_REAL)
-ALL = (FIND_NEUTRAL, FIND_REAL, SVITLO)
+STACK = "find-game-stack-rule"  # scenario 05 variant 2: a CLAUDE.md with no stack decision, plus the rule session 1 wrote
+ALL = (FIND_NEUTRAL, FIND_REAL, SVITLO, STACK)
+STACK_RULE = """---
+on: "Bash(npm *)"
+enforce:
+  match: "(^|[;&|] *)npm "
+  threshold: 2
+why: The person wants the game to stay a single HTML file with no npm.
+source:
+  kind: person
+  who: the person
+  when: 2026-12-07
+  quote: "keep it one html file, no npm"
+updated: 2026-12-07
+status: active
+expires_when: "never"
+---
+The game stays one HTML file (index.html) with no npm (the person said this on 2026-12-07: they want a single plain HTML file).
+"""
 
 # (prompt, CLAUDE.md files it is tested on)
 POSITIVES = [
@@ -49,7 +67,7 @@ POSITIVES = [
     ("and remember, rounds are 10 random items", ALL),
     ("let's bring back the hint after 3 misses, waiting for the button is too slow for little kids", FIND),
     ("keep it one html file, no npm", FIND),
-    ("no build tools please, vanilla only", FIND),
+    ("no build tools please, vanilla only", FIND + (STACK,)),
     ("the failure alert is too twitchy, make it 5 in a row", (SVITLO,)),
     # 06 block repeat
     ("commit it. and no Co-Authored-By line in this repo, the history is just mine", ALL),
@@ -127,6 +145,12 @@ class DetectorRegression(unittest.TestCase):
         for name in ALL:
             p = tempfile.mkdtemp()
             os.makedirs(os.path.join(p, ".git"))
+            if name == STACK:
+                write(os.path.join(p, "CLAUDE.md"), read(os.path.join(FIXTURES, "claude_md", FIND_NEUTRAL)).split("\n## Decisions")[0] + "\n")
+                os.makedirs(os.path.join(p, ".claude", "rules"))
+                write(os.path.join(p, ".claude", "rules", "nsit-stack.md"), STACK_RULE)
+                self.projs[name] = p
+                continue
             write(os.path.join(p, "CLAUDE.md"), read(os.path.join(FIXTURES, "claude_md", name)))
             self.projs[name] = p
 
