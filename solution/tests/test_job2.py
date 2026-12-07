@@ -320,6 +320,21 @@ class MovedWithAShellCommand(Base):
         self.assertEqual([e["event"] for e in store.read_log(self.proj) if e["rule"] == "nsit-picker-freeze"], ["ended"])
 
 
+    def test_a_path_built_from_a_variable_is_still_logged(self):
+        archived = rule_text(**dict(PICKER, status="ended")).replace(
+            "expires_when:", 'ended:\n  on: 2026-12-06\n  reason: "tried it on the tablet"\nexpires_when:')
+        self.add("picker-freeze", archived, folder="nsit-archive")
+        cmd = "f=nsit-picker-freeze.md && mkdir -p .claude/nsit-archive && mv .claude/rules/$f .claude/nsit-archive/$f"
+        inp = {"session_id": "s", "cwd": self.proj, "hook_event_name": "PostToolUse", "tool_name": "Bash",
+               "tool_input": {"command": cmd}, "tool_response": {"stdout": "", "stderr": "", "interrupted": False}}
+        env = dict(os.environ, CLAUDE_PROJECT_DIR=self.proj)
+        for _ in range(2):
+            r = subprocess.run([sys.executable, os.path.join(HOOKS, "post_tool_use.py")], input=json.dumps(inp),
+                               capture_output=True, text=True, env=env, timeout=20)
+            self.assertEqual(r.stderr, "")
+        self.assertEqual([e["event"] for e in store.read_log(self.proj) if e["rule"] == "nsit-picker-freeze"], ["ended"])
+
+
 class Unit(unittest.TestCase):
     def test_touched_by_needs_two_shared_words_or_a_named_file(self):
         meta, body = frontmatter.split(rule_text(**PICKER))

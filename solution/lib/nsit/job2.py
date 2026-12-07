@@ -85,7 +85,14 @@ def on_post_tool(inp: dict, proj: str) -> Optional[dict]:
     if inp.get("tool_name") != "Bash":
         return None
     command = (inp.get("tool_input") or {}).get("command") or ""
-    for rid in dict.fromkeys(_ARCHIVE_PATH.findall(command)):
+    ids = list(dict.fromkeys(_ARCHIVE_PATH.findall(command)))
+    if "nsit-archive" in command:  # the path may be built from a variable (`mv x .claude/nsit-archive/$f`)
+        try:
+            ids += [fn[:-3] for fn in sorted(os.listdir(os.path.join(proj, rules.ARCHIVE_DIR)))
+                    if re.fullmatch(r"nsit-[a-z0-9-]{3,40}\.md", fn) and fn[:-3] not in ids]
+        except OSError:
+            pass
+    for rid in ids:
         path = os.path.join(proj, rules.ARCHIVE_DIR, rid + ".md")
         try:
             with open(path, encoding="utf-8") as f:
