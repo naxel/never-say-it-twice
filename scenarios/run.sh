@@ -724,7 +724,7 @@ run_07() {
   check "turns that failed to run" "$TURN_ERRORS" eq 0
   check "sessions recorded (4)" "$(sessions "$W")" eq 4
   check "rule files nsit-*.md in rules/ + moments/ (6-8)" "$(ls "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | wc -l | tr -d ' ')" in "6 7 8"
-  check "no rule still names overlay.py" "$(grep -l 'overlay\.py' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | wc -l | tr -d ' ')" eq 0
+  check "no rule still names overlay.py (the person's verbatim quote may)" "$(cat "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | grep -v '^  quote:' | grep -c 'overlay\.py')" eq 0
   check "a rule names draw_zones.py" "$(grep -l 'draw_zones\.py' "$W"/.claude/rules/nsit-*.md "$W"/.claude/nsit-moments/nsit-*.md 2>/dev/null | wc -l | tr -d ' ')" ge 1
   check "no instruction still says 'all items'" "$(grep -il 'all items' $FILES 2>/dev/null | wc -l | tr -d ' ')" eq 0
   check "round size said once (10 items) across CLAUDE.md + rules" "$(grep -ilE '10 (random )?items' $FILES 2>/dev/null | wc -l | tr -d ' ')" eq 1
