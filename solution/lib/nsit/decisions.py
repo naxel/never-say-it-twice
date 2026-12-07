@@ -65,6 +65,42 @@ def change_signal(text: str) -> int:
     return 2 if _CHANGE.search(text) else 0
 
 
+# The wording-free change signal: the prompt states a number and the line it touches holds a different number
+# (or "all"). "just for this test", "this time", "for now" say it is not lasting, so they turn it off.
+_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?(?![\w.])")
+_ALL = re.compile(r"(?i)\ball\b")
+_ONE_OFF = re.compile(r"(?i)\b(?:just for (?:this|the|a)\b|this time|for now|for today|for the (?:test|demo|moment)|"
+                      r"one[- ]?off|temporar(?:y|ily)|only for)\b")
+
+
+# "round 2", "level 3", "line 14": a number naming a thing is an id, not a value. A bug report ("crashes",
+# "doesn't", "broken") that mentions a number is not a changed decision either.
+_ID_NUMBER = re.compile(r"(?i)\b[a-z]{3,}\s+#?\d+(?:\.\d+)?\b(?!\s+(?:items?|cards?|rounds?|tiles?|levels?|misses|seconds?|minutes?|tries|times|words?|per)\b)")
+_BUG = re.compile(r"(?i)\b(?:broken|breaks?|crash\w*|fails?|failed|failing|errors?|bugs?|wrong|stuck|hangs?|freezes?|"
+                  r"(?:doesn|don|isn|won|can)['\u2019]?t|not working|no longer works?)\b")
+
+
+def one_off(text: str) -> bool:
+    return bool(_ONE_OFF.search(text))
+
+
+def numbers(text: str) -> set:
+    return set(_NUMBER.findall(_ID_NUMBER.sub(" ", text)))
+
+
+def states_number(text: str) -> bool:
+    """True when the prompt states a value (not an id) and is neither a one-off nor a bug report."""
+    return bool(numbers(text)) and not _ONE_OFF.search(text) and not _BUG.search(text)
+
+
+def value_differs(text: str, line: str) -> bool:
+    """The prompt states a number and the instruction line holds a different number, or "all"."""
+    want, have = numbers(text), set(_NUMBER.findall(line))
+    if not want:
+        return False
+    return bool(have and have != want) or (not have and bool(_ALL.search(line)))
+
+
 def is_decision(sentence: str) -> bool:
     if "?" in sentence:  # a question is not a decision
         return False

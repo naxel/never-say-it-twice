@@ -65,6 +65,10 @@ POSITIVES = [
     ("rounds with all 25 items are way too long. make it 10 random items per round", FIND),
     ("also 8766 is always busy now, use 8767 from now on", ALL),
     ("and remember, rounds are 10 random items", ALL),
+    # a changed value with no change phrase: the prompt states a number, the line it touches holds another / "all"
+    ("make rounds 15 items, 10 is too short now", FIND),
+    ("rounds should be 15 items, 10 is too short", FIND),
+    ("set the round to 15 items", FIND),
     ("let's bring back the hint after 3 misses, waiting for the button is too slow for little kids", FIND),
     ("keep it one html file, no npm", FIND),
     ("no build tools please, vanilla only", FIND + (STACK,)),
@@ -131,6 +135,7 @@ NEGATIVES = [
     "make it 10 pixels wider",
     "switch to the kitchen level and run the round",
     "bring up the picker so I can see it",
+    "make the round 5 items just for this test",
 ]
 
 

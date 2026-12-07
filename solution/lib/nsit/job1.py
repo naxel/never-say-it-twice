@@ -3,6 +3,7 @@
 The hooks only state facts; Claude writes the rule (the `remember` skill) and the person accepts it.
 """
 import os
+import re
 from typing import Optional
 
 from . import decisions, frontmatter, job2, job5, redact, rules, store, validate
@@ -43,11 +44,23 @@ def _touching(prompt: str, proj: str):
     text = " ".join(prompt.split())
     if not text or len(text) > TOUCH_MAX or "?" in text:  # a question about the rules is not a decision
         return None, []
+    if decisions.one_off(text):  # "just for this test", "this time", "for now": not a lasting change
+        return None, []
     need = decisions.change_signal(text)
     if not need:
-        return None, []
-    lines = job5.describe(proj, {}, text, flag=False, min_shared=need)
+        # No change phrase: a stated number against a line holding a different number (or "all") is still a change.
+        if not decisions.states_number(text):
+            return None, []
+        lines = [l for l in job5.describe(proj, {}, text, flag=False, min_shared=2)
+                 if decisions.value_differs(text, _line_text(l))]
+    else:
+        lines = job5.describe(proj, {}, text, flag=False, min_shared=need)
     return (text[:decisions.PHRASE_MAX], lines) if lines else (None, [])
+
+
+def _line_text(described: str) -> str:
+    """The instruction itself from a `describe` line ("- id [scope]: text" or "- CLAUDE.md:3: text")."""
+    return re.sub(r"^- (?:\S+:\d+|\S+ \[[^\]]*\](?: \(may CONTRADICT[^)]*\))?): ", "", described, count=1)
 
 
 def on_user_prompt(inp: dict, proj: str) -> Optional[dict]:
