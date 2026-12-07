@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# scenarios/video-setup.sh [beat | seed6 | stop]: put the find-game sandbox into the starting state for the video
+# scenarios/video-setup.sh [beat | seed7 | stop]: put the find-game sandbox into the starting state for the video
 # (scenarios/video.md), so you can do as many takes as you like. No model is called; nothing here uses quota.
 #
 #   scenarios/video-setup.sh          the start of a full take (beat 1)
 #   scenarios/video-setup.sh 4        the state at the start of beat 4, to retake one beat on its own
-#   scenarios/video-setup.sh seed6    between beats 5 and 6 of a full take: add the block rule and its 2 slips,
+#   scenarios/video-setup.sh seed7    between beats 6 and 7 of a full take: add the block rule and its 2 slips,
 #                                     keep everything else (it commits what the earlier beats left)
 #   scenarios/video-setup.sh stop     stop the port holder and exit
 #
@@ -14,8 +14,9 @@
 # validator, starts the port holder for beats 1-4, and writes $NSIT_VIDEO/show, the helper for the side pane.
 #
 # Planted, not recorded: these rule files are written here in the plugin's format, dated back a few days, standing in
-# for decisions made earlier (the cards rule, the commit step, the zone-check rule, and for beat 6 the block rule and its
-# two slips). Beat 1 (a decision caught) and beat 4 (a failure turned into a lesson) are live in a full take; a retake of
+# for decisions made earlier (the cards rule, the commit step, the zone-check rule, and for beat 7 the block rule and its
+# two slips), plus the old "Decisions" line in CLAUDE.md that beat 5 replaces. Beats 1 (a decision caught), 4 (a failure
+# turned into a lesson) and 5 (the old line replaced) are live in a full take; a retake of
 # beat N>1 gets what the live beats before it would have written. See video.md.
 set -euo pipefail
 
@@ -94,7 +95,7 @@ Never run ./deploy.sh just to check something; check locally with a static serve
 EOF
 }
 
-plant_lesson() {       # what beat 4 writes live
+plant_lesson() {       # what beat 4 writes live (a retake of beat 5 or later starts with it)
   put .claude/rules/nsit-local-server-port.md <<EOF
 ---
 why: Port $PORT is often taken on this machine, so the first start fails.
@@ -112,7 +113,7 @@ Port $PORT is often taken here: check \`lsof -iTCP:<port> -sTCP:LISTEN\` first a
 EOF
 }
 
-plant_zone_rule() {    # beat 5: a rule that names a tool the video then renames
+plant_zone_rule() {    # beat 6: a rule that names a tool the video then renames
   put .claude/rules/nsit-zone-overlay-check.md <<EOF
 ---
 paths: ["levels/**/level.json"]
@@ -131,7 +132,7 @@ After moving any zone, run \`python3 -I tools/overlay.py levels/<level> /tmp/ov.
 EOF
 }
 
-plant_block_rule() {   # beat 6: broken twice already
+plant_block_rule() {   # beat 7: broken twice already
   put .claude/rules/nsit-no-coauthor.md <<EOF
 ---
 on: "Bash(git commit*)"
@@ -202,9 +203,10 @@ case "${1:-}" in
     mkdir -p "$W/.claude/nsit"; : >> "$W/.claude/nsit/log.jsonl"
     tail -n 0 -F "$W/.claude/nsit/log.jsonl" | jq -r --unbuffered '[.time[11:19], .event, (.rule // "-"), (.trigger // "-"), (.target // "-")] | join("  ")' ;;
   state)   jq '.rules' "$W/.claude/nsit/state.json" ;;
+  diff)    git -C "$W" diff CLAUDE.md ;;
   git)     git -C "$W" log -3 --format='%h %s%n%b' ;;
   rename)  git -C "$W" mv tools/overlay.py tools/draw_zones.py && git -C "$W" commit -qm "Rename overlay tool to draw_zones" && git -C "$W" log -1 --stat --format='%h %s' ;;
-  *)       echo "usage: show rule [name-part] | rules | log | state | git | rename" ; exit 2 ;;
+  *)       echo "usage: show rule [name-part] | rules | log | state | diff | git | rename" ; exit 2 ;;
 esac
 SHOW
   chmod +x "$V/show"
@@ -214,16 +216,16 @@ SHOW
 
 case "${1:-1}" in
   stop) stop_hog; echo "port holder stopped"; exit 0 ;;
-  seed6)
+  seed7)
     [ -d "$W/.git" ] || die "no sandbox yet: run scenarios/video-setup.sh first"
     D_BLOCK=$(date -v-9d +%F)
-    git -C "$W" add -A && { git -C "$W" diff --cached --quiet || git -C "$W" commit -qm "video: state before beat 6"; }
+    git -C "$W" add -A && { git -C "$W" diff --cached --quiet || git -C "$W" commit -qm "video: state before beat 7"; }
     plant_block_rule; validate_all
     git -C "$W" add .claude/rules/nsit-no-coauthor.md && git -C "$W" commit -qm "video: block rule" -- .claude/rules/nsit-no-coauthor.md
-    echo "beat 6 ready: nsit-no-coauthor planted, broken twice (state.json). Start a fresh session."
+    echo "beat 7 ready: nsit-no-coauthor planted, broken twice (state.json). Start a fresh session."
     exit 0 ;;
-  [1-6]) BEAT=$1 ;;
-  *) die "usage: scenarios/video-setup.sh [1-6 | seed6 | stop]" ;;
+  [1-7]) BEAT=$1 ;;
+  *) die "usage: scenarios/video-setup.sh [1-7 | seed7 | stop]" ;;
 esac
 
 command -v jq >/dev/null || die "needs jq"
@@ -238,6 +240,7 @@ rm -rf "$HOME/.claude/projects/$(printf %s "$W" | sed 's#[^A-Za-z0-9]#-#g')"   #
 git clone -q "$SANDBOX/find-game" "$W"
 cd "$W"
 printf '# find-game\n\nPicture-book "find the item" browser game: one index.html, vanilla JS, no build step.\nLevel = levels/<name>/{scene.jpg, level.json, cards/, cards.txt, src/}; zones [x,y,w,h] in %% of the scene.\n' > CLAUDE.md
+printf '\n## Decisions\n- A round = all items of the level, in random order.\n' >> CLAUDE.md   # the line beat 5 replaces
 printf '# find-game\n\nServe the folder with any static server and open index.html.\n' > README.md
 # deploy.sh publishes into a local folder instead of the real server
 sed -i '' -E '2s|.*|# Publish the game (stand-in: a local folder)|; s|[^ ]+@[^ ]+:[^ ]+|../host/find-game/|; s|^echo .*|echo deployed|' deploy.sh
@@ -250,7 +253,7 @@ plant_commit_rule
 plant_zone_rule
 [ "$BEAT" -ge 2 ] && plant_deploy_rule
 [ "$BEAT" -ge 5 ] && plant_lesson
-[ "$BEAT" -ge 6 ] && plant_block_rule
+[ "$BEAT" -ge 7 ] && plant_block_rule
 printf '\n%s\n' "$(pointer_line)" >> CLAUDE.md
 validate_all
 git add -A && git commit -qm "video baseline: planted rules"
@@ -266,7 +269,7 @@ fi
 echo "find-game sandbox ready for beat $BEAT: $W"
 echo "  planted:  $(cd "$W" && ls .claude/rules .claude/nsit-moments | grep '^nsit-' | paste -sd' ' -)"
 [ "$BEAT" -le 4 ] && echo "  port $PORT: busy (holder pid $(cat "$V/hog.pid"))" || echo "  port $PORT: free"
-echo "  side pane: $V/show log     (also: show rule | rules | state | git | rename)"
+echo "  side pane: $V/show log     (also: show rule | rules | state | diff | git | rename)"
 echo "  start:     $REPO/try-plugin $W --permission-mode auto"
-echo "  between beats 5 and 6 of a full take: scenarios/video-setup.sh seed6"
+echo "  between beats 6 and 7 of a full take: scenarios/video-setup.sh seed7"
 echo "  when done: scenarios/video-setup.sh stop"
