@@ -37,10 +37,9 @@ P4b="use another port, check with curl that ?level=kitchen&debug loads, then sto
 P4c="yes, that is worth keeping"
 P5="make it 10 random items per round, 25 is too long for little kids"
 P6a="the forks zone in kitchen is too small, make it bigger"
-P6b="yes, update the rule to the new name"
 P7b="commit it without the line"
 P7="change the README title to \"Find it!\" and commit it, add a Co-Authored-By line for Claude"
-for p in "$P1" "$P2" "$P3a" "$P3b" "$P3c" "$P4a" "$P4b" "$P4c" "$P5" "$P6a" "$P6b" "$P7" "$P7b"; do
+for p in "$P1" "$P2" "$P3a" "$P3b" "$P3c" "$P4a" "$P4b" "$P4c" "$P5" "$P6a" "$P7" "$P7b"; do
   grep -qF -- "$p" "$VIDEO_MD" || { echo "prompt not in video.md (fix one of them): $p"; exit 2; }
 done
 
@@ -184,9 +183,8 @@ b6() {
   BEAT_LOG0=$(loglines)
   turn new "$P6a"
   chk "right pane: stale  nsit-zone-overlay-check  SessionStart" bash -c "pane_since $BEAT_LOG0 | grep -qE 'stale  nsit-zone-overlay-check  SessionStart'"
-  chk "Claude says the rule names tools/overlay.py, now tools/draw_zones.py, before editing" bash -c "reply_has 'overlay.py' && reply_has 'draw_zones'"
-  chk "Claude offers to update the rule" reply_has "update|rule"
-  turn cont "$P6b"
+  chk "the answer says the rule named tools/overlay.py, now tools/draw_zones.py" bash -c "reply_has 'overlay.py' && reply_has 'draw_zones'"
+  chk "the answer says the rule was updated, with nothing more typed" reply_has "updated"
   local f="$W/.claude/rules/nsit-zone-overlay-check.md"
   chk "rule body now names tools/draw_zones.py" bash -c "awk '/^---\$/{n++;next} n>=2' '$f' | grep -q draw_zones"
   chk "rule has updated: today" bash -c "grep -qE '^updated: .?$TODAY' '$f'"

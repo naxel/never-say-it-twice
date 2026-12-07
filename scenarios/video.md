@@ -107,8 +107,8 @@ Same session as beat 2, three prompts in a row; watch the right pane after each.
    On screen: the command fails with `OSError: [Errno 48] Address already in use` and Claude says so. (9 s)
 2. **Type:** `use another port, check with curl that ?level=kitchen&debug loads, then stop it`
    On screen: it starts on 48767, curl succeeds, it stops the server. (7 s)
-3. Claude may ask whether this is a lesson about the project; in the rehearsal it asked in 1 of 2 runs, so when it does not, the line is
-   `yes, that is worth keeping` (auto mode writes it straight away). Right pane: `captured` (a `paired` line before it appears
+3. If no `captured` line has appeared, **type:** `yes, that is worth keeping` (in the last rehearsal Claude neither wrote the rule
+   nor asked after step 2, so expect to type it; auto mode writes it straight away). Right pane: `captured` (a `paired` line before it appears
    only sometimes: do not wait for it). (5 s)
 4. Right pane: `show rule` (newest). Pause on `source:` `kind: failure`, the failing `command`, the one `error` line and `fixed_by`.
    Point out: no output, no PIDs, no `ps` lines. (5 s)
@@ -139,13 +139,12 @@ Same session as beat 2, three prompts in a row; watch the right pane after each.
 
 1. Right pane: `show rename`. It renames `tools/overlay.py` to `tools/draw_zones.py` and commits. (4 s)
 2. New session. **Type:** `the forks zone in kitchen is too small, make it bigger`
-   On screen: before editing, Claude says the rule `nsit-zone-overlay-check` names `tools/overlay.py`, which is now `tools/draw_zones.py`,
-   and offers to update it. Right pane: `stale  nsit-zone-overlay-check  SessionStart`. (11 s)
-3. **Type:** `yes, update the rule to the new name`
-   Claude edits the rule. (5 s)
-4. Right pane: `show rule zone`. Pause on the body, which now names `tools/draw_zones.py`, and on `updated:` (today). (6 s)
+   Right pane: `stale  nsit-zone-overlay-check  SessionStart`, then `captured` when Claude fixes the rule. You type nothing more:
+   Claude fixes the rule and then makes the zone edit, in the same turn (auto mode; in the default mode you accept the rule edit
+   at its permission prompt), and its answer says the rule still named `tools/overlay.py` and now names `tools/draw_zones.py`. (16 s)
+3. Right pane: `show rule zone`. Pause on the body, which now names `tools/draw_zones.py`, and on `updated:` (today). (6 s)
 
-Do not wait for the zone edit and the overlay image to finish: cut as soon as step 4 is on screen.
+Cut the model's waiting; keep the line of the answer about the rule on screen.
 **File to open:** `.claude/rules/nsit-zone-overlay-check.md` via `show rule zone`. Seconds 26.
 
 ## Beat 7 (2:20-2:48): a block after two violations
@@ -185,7 +184,7 @@ fixes below). Real raw seconds, the model's waiting only (a headless turn has no
 
 | Beat | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|
-| raw s | 11 | 3 | 39 | 25 | 20 | 27 | 17 |
+| raw s | 9 | 3 | 39 | 26 | 18 | 21 | 17 |
 | screen s | 26 | 12 | 26 | 26 | 24 | 26 | 28 |
 
 Beats 1, 2 and 7 are shorter raw than on screen because the screen time is mostly typing and reading the file; beat 3 (three
@@ -193,8 +192,12 @@ turns, an image edit and two commits) and beat 6 are the ones to cut. What the r
 beat 3's cards rule shows as `PreToolUse`, not `InstructionsLoaded` (Claude edits the file without a Read); beat 4's first prompt
 named a server that Claude simply started on a free port, so no failure happened: it now asks for the exact command, in the
 foreground, which fails with Errno 48; beat 7 ended with Claude asking which way to go, so there is now a third line,
-`commit it without the line`. Not in the script because it varies from run to run: whether Claude asks "keep this?" in beat 4,
+`commit it without the line`. Not in the script because it varies from run to run: whether Claude writes the lesson in beat 4 before the typed line,
 and whether a `paired` line shows (only `captured` is certain).
+
+After the hook and skill wording changed to "write the rule file now" (2026-12-07), beats 1, 4, 5 and 6 were rehearsed again:
+31 of 31 checks passed. Beat 4 still needed its typed line. Beat 6 needed no yes, so that line is gone from the script;
+beat 6 was then rehearsed once more as one turn (6 of 6, 21 raw seconds).
 
 ## Things to know before you record
 
