@@ -1,6 +1,6 @@
 """Spot decision-like phrasing in a prompt, deterministically (no model call).
 
-A sentence counts when it has a strong marker ("never", "from now on", "we agreed", someone "said"),
+A sentence counts when it has a strong marker ("never", "from now on", "we agreed", "before you …", someone "said"),
 or a weaker directive ("don't", "keep", "leave … alone", "no …") together with a reason or a
 durability marker ("because", "until", "for now", "in this repo", "every time").
 Plain requests ("make the weekday full", "don't edit anything") don't count.
@@ -10,9 +10,22 @@ from typing import Iterable, List, Optional, Tuple
 
 PHRASE_MAX = 160
 
+# "never"/"always" followed by a third-person verb is a bug report ("the round never ends"), not a rule, and
+# "never mind" is not one either. "never --test", "always use X" (a base form or a flag) stay.
 _STRONG = re.compile(
-    r"(?i)\b(never|always|from now on|going forward|we agreed|agreed that|we decided|decided that|"
-    r"every time|whenever|as a rule|no longer|not anymore|stick to|remember|let['\u2019]?s)\b")
+    r"(?i)\b(?:(?:never|always)\b(?!\s+mind\b)(?!\s+\w*[^s\W]s\b)|from now on|going forward|we agreed|agreed that|"
+    r"we decided|decided that|every time|whenever|as a rule|no longer|not anymore|stick to|"
+    r"(?:after|before|when|each time) you\b)")
+# "remember" as an instruction ("and remember, rounds are 10 items", "remember that …"), never in a question;
+# "let's" only when it carries a durability or change word ("let's bring back …", "let's always …").
+_REMEMBER = re.compile(r"(?i)\bremember(?:,|:| that\b| to\b| this\b)")
+_LETS = re.compile(r"(?i)\blet['\u2019]?s\s+(?:always|never|keep|stick|go with|switch|bring back|drop|stop|only|not|use (?!the\b))")
+# What makes a short prompt that merely talks about an existing instruction a changed decision: a new value
+# ("make it 5", "use 8767", "bump X to 5"), "switch to", "bring back", "no more", "instead", "only", "from now on".
+_CHANGE = re.compile(
+    r"(?i)\b(?:make it|set it|change it|bump \S+ to|use \S*\d\S*|"
+    r"bring (?:it |them )?back|no more|instead|only|from now on|no longer|not anymore)\b")
+_KEEP_NO = re.compile(r"(?i)\bkeep it\b[^.?!]*\bno\s+\w+")
 _RELAYED = re.compile(
     r"(?:\b(?!(?:It|This|That|Which|What|Error|Python|Git|The)\b)[A-Z][a-z]+(?: from [A-Za-z]+)?|\b(?:[Tt]he|[Oo]ur|[Mm]y) (?:team ?lead|lead|manager|boss|client|designer|"
     r"cto|pm|product owner|reviewer|team)|\bdesign|\bsecurity|\blegal)"
@@ -23,7 +36,7 @@ _WEAK = re.compile(
 _REASON = re.compile(
     r"(?i)(\bbecause\b|\bsince\b|\botherwise\b|\bso that\b|\buntil\b|\bfor now\b|\bin this (?:repo|project|codebase|folder)\b|"
     r"\banymore\b|\bagain\b|\bit (?:breaks|wrecks|kills|paints|sends|messes)|\bevery\b|\bthe history\b|"
-    r"\bit has to\b|\bit'?s an? [\w -]{0,30}?\b(?:game|app|repo|project|tool|site|library|service)\b|—)")
+    r"[,;]\s*it\s+(?!is\b|was\b|does\b|has\b)\w+s\b|\band it (?:made|broke|killed|cost|sent|painted|wrecked)\b|\bit has to\b|\bit'?s an? [\w -]{0,30}?\b(?:game|app|repo|project|tool|site|library|service)\b|—)")
 _SENT_SPLIT = re.compile(r"(?<=[.!?\n])\s+")
 _WORD = re.compile(r"[a-z0-9][a-z0-9_.\-/]{2,}")
 STOP = set("""the and for but not you your this that with from have has had was were are will would could should
@@ -38,12 +51,20 @@ def _sentences(text: str) -> List[str]:
     return [s.strip() for s in _SENT_SPLIT.split(text) if s.strip()]
 
 
-def is_directive(text: str) -> bool:
-    """A weak directive ("keep", "no …", "don't", "only use") anywhere in the text, with or without a reason."""
-    return bool(_WEAK.search(text))
+def change_signal(text: str) -> int:
+    """How many shared topic words a short prompt needs to count as a changed decision about an existing
+    instruction: 1 for "keep it …, no X", 2 for a change word ("make it 5", "use 8767", "instead", "only"),
+    0 when it has no change signal at all (a bug report or a plain request that shares topic words)."""
+    if _KEEP_NO.search(text):
+        return 1
+    return 2 if _CHANGE.search(text) else 0
 
 
 def is_decision(sentence: str) -> bool:
+    if "?" in sentence:  # a question is not a decision
+        return False
+    if _REMEMBER.search(sentence) or _LETS.search(sentence):
+        return True
     if _STRONG.search(sentence) or _RELAYED.search(sentence):
         return True
     return bool(_WEAK.search(sentence) and _REASON.search(sentence))

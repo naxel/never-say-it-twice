@@ -36,13 +36,17 @@ TOUCH_MAX = 400  # a longer prompt is a task description, not a decision that re
 
 
 def _touching(prompt: str, proj: str):
-    """A short prompt with no decision marker that still talks about an existing CLAUDE.md line or active rule:
-    two shared topic words, or one when it also holds a directive ("keep it …", "no …"). Returns
+    """A short prompt with no decision marker that still talks about an existing CLAUDE.md line or active rule
+    and carries a change signal ("make it 5", "use 8767", "instead", "only", "keep it …, no X"): two shared topic
+    words (one for "keep it …, no X"). Topic overlap alone is a bug report or a plain request. Returns
     (phrase, lines naming what it touches) or (None, [])."""
     text = " ".join(prompt.split())
     if not text or len(text) > TOUCH_MAX or "?" in text:  # a question about the rules is not a decision
         return None, []
-    lines = job5.describe(proj, {}, text, flag=False, min_shared=1 if decisions.is_directive(text) else 2)
+    need = decisions.change_signal(text)
+    if not need:
+        return None, []
+    lines = job5.describe(proj, {}, text, flag=False, min_shared=need)
     return (text[:decisions.PHRASE_MAX], lines) if lines else (None, [])
 
 
