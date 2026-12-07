@@ -7,10 +7,12 @@ A Claude Code plugin that gives a project a memory. When you decide something in
 ## Install
 
 ```
-/plugin install never-say-it-twice --marketplace naxel/never-say-it-twice
+claude plugin marketplace add naxel/never-say-it-twice && claude plugin install never-say-it-twice@never-say-it-twice
 ```
 
-Needs `python3` (3.9 or newer; the macOS Command Line Tools one is fine), `git`, and macOS or Linux. Nothing to configure. To try it on a project without your own setup: `./try-plugin ~/some-project`.
+That is the whole install. Checked by running exactly this with a clean, temporary `CLAUDE_CONFIG_DIR` (none of the author's own setup): the plugin installed, and in a new git project its `SessionStart` and `UserPromptSubmit` hooks fired from the installed copy (they created `.claude/nsit/` and logged the decision they noticed). The marketplace is cloned from GitHub over git, so `git` must be able to reach `github.com`.
+
+Needs `python3` (3.9 or newer; the macOS Command Line Tools one is fine), `git`, and macOS or Linux. Nothing to configure. To try it on a project without your own setup, from a clone of this repo: `./try-plugin ~/some-project`.
 
 ## What it does
 
